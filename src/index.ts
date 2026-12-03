@@ -7,7 +7,12 @@
 
 export * from "./types"
 export * from "./client"
-export { RvoSoapFaultError, type RvoSoapFault, type RvoSoapFaultContext } from "./errors"
+export {
+  RvoSoapFaultError,
+  RvoVerwerkingsresultaatError,
+  type RvoSoapFault,
+  type RvoSoapFaultContext,
+} from "./errors"
 export { DEFAULT_REQUEST_TIMEOUT_MS } from "./utils/constants"
 export {
   buildBedrijfspercelenRequest,
@@ -16,4 +21,6 @@ export {
   buildRaadplegenDierDetailsRequest,
   type SoapRequestParams,
   type RegelingspercelenMestRequestParams,
+  type RaadplegenDierenRequestParams,
+  type RaadplegenDierDetailsRequestParams,
 } from "./soap/builder"

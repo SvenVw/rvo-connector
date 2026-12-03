@@ -45,20 +45,57 @@ describe("buildRaadplegenDierenRequest", () => {
     expect(xml).toContain("N&apos;L")
   })
 
-  it("should include ABA Security Header when credentials are provided", () => {
+  it("should send selPeilDatum and selPeilDatumHoog with the XSD element names", () => {
     const xml = buildRaadplegenDierenRequest({
       selRelatienummerHouder: "123",
       selMeldingeenheid: "456",
-      abaCredentials: {
-        username: "user<name>",
-        password: "pass&word",
-      },
+      selPeilDatum: "01-01-2026",
+      selPeilDatumHoog: "31-12-2026",
     })
 
-    expect(xml).toContain("<soapenv:Header>")
-    expect(xml).toContain("<UsernameToken>")
-    expect(xml).toContain("<Username>user&lt;name&gt;</Username>")
-    expect(xml).toContain("<Password>pass&amp;word</Password>")
+    expect(xml).toContain("<dier:selPeilDatum>01-01-2026</dier:selPeilDatum>")
+    expect(xml).toContain("<dier:selPeilDatumHoog>31-12-2026</dier:selPeilDatumHoog>")
+  })
+
+  it("should write the fields in the order of the XSD sequence", () => {
+    const xml = buildRaadplegenDierenRequest({
+      aantal: 10,
+      selMeldingeenheid: "456",
+      selRelatienummerHouder: "123",
+      selDierSoort: "1",
+    })
+
+    const order = [
+      "requestID",
+      "selDierSoort",
+      "selRelatienummerHouder",
+      "selMeldingeenheid",
+      "aantal",
+    ]
+    const positions = order.map((field) => xml.indexOf(`<dier:${field}>`))
+    expect(positions.every((pos) => pos > -1)).toBe(true)
+    expect([...positions].sort((a, b) => a - b)).toEqual(positions)
+  })
+
+  it("should use a requestID of at most 20 characters", () => {
+    const xml = buildRaadplegenDierenRequest({
+      selRelatienummerHouder: "123",
+      selMeldingeenheid: "456",
+    })
+
+    const requestId = /<dier:requestID>(.*)<\/dier:requestID>/.exec(xml)?.[1] ?? ""
+    expect(requestId.length).toBeGreaterThan(0)
+    expect(requestId.length).toBeLessThanOrEqual(20)
+  })
+
+  it("should not put credentials in the SOAP envelope", () => {
+    const xml = buildRaadplegenDierenRequest({
+      selRelatienummerHouder: "123",
+      selMeldingeenheid: "456",
+    })
+
+    expect(xml).not.toContain("<soapenv:Header>")
+    expect(xml).not.toContain("UsernameToken")
   })
 })
 
@@ -77,5 +114,17 @@ describe("buildRaadplegenDierDetailsRequest", () => {
     expect(xml).toContain("<dier:selMeldingeenheid>789012</dier:selMeldingeenheid>")
     expect(xml).toContain("<dier:indVerblijfplaatsen>J</dier:indVerblijfplaatsen>")
     expect(xml).toContain("<dier:indVlaggen>J</dier:indVlaggen>")
+  })
+
+  it("should leave out empty and undefined values", () => {
+    const xml = buildRaadplegenDierDetailsRequest({
+      selDierLevensnummer: "NL123456789012",
+      selDierWerknummer: "",
+      indMerken: undefined,
+    })
+
+    expect(xml).toContain("<dier:selDierLevensnummer>NL123456789012</dier:selDierLevensnummer>")
+    expect(xml).not.toContain("selDierWerknummer")
+    expect(xml).not.toContain("indMerken")
   })
 })

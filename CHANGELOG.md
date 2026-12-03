@@ -13,9 +13,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Client: Added `raadplegenDieren(options)` method to list registered animals.
 - Client: Added `raadplegenDierDetails(options)` method to fetch extensive details (e.g. pedigree, flags/sanctions, movements, and tags) for an individual animal.
 - Configuration: Added `bmsDierenUrl` and `bmsDierenAbaUrl` overrides to `RvoClientConfig`.
-- Builders: Added SOAP builders `buildRaadplegenDierenRequest` and `buildRaadplegenDierDetailsRequest` with WS-Security support.
-- Transformers: Added XML-to-JSON transformers for DierenWS responses with automatic list normalization and XML flattening.
-- Examples: Added interactive `examples/request-dieren-tvs.ts` to showcase both new animal services in action.
+- Builders: Added SOAP builders `buildRaadplegenDierenRequest` and `buildRaadplegenDierDetailsRequest`, with request fields in `dieren_v3_0.xsd` order.
+- Authentication: With ABA, DierenWS calls send the credentials as HTTP Basic auth, as required by Berichtenboek I&R 3.0.7 §2.3.2.
+- Transformers: Added XML-to-JSON transformers for DierenWS responses with automatic list normalization and XML flattening. `xsi:nil` elements become `null`.
+- Types: Typed JSON responses (`RaadplegenDierenJsonResponse`, `RaadplegenDierDetailsJsonResponse`); `outputFormat: "json"` returns them directly.
+- `RvoVerwerkingsresultaatError`: thrown for `outputFormat: "json"` when the I&R `verwerkingsresultaat` contains a blocking error (`soortFoutIndicator` F).
+- `RvoSoapFaultError.hint`: explanation of the likely causes for known faults such as `EDI009` (previously part of the message).
+- Examples: Added interactive `examples/request-dieren-tvs.ts` and `examples/request-dieren-aba.ts` (uses the `IENR_ABA_USERNAME` / `IENR_ABA_PASSWORD` environment variables).
+
+### Changed
+
+- Error messages are now RVO's original (Dutch) messages, prefixed with RVO's error code, e.g. `EDI009: Toegang geweigerd. U bent niet gemachtigd om deze actie uit te voeren.` instead of `RVO denied access (EDI009): "..."`. The EDI009 explanation moved to `RvoSoapFaultError.hint`. Code that matches on the old message text should check `ediCode` instead.
 
 ## [2.4.1] - UNRELEASED
 

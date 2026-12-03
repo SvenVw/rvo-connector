@@ -11,6 +11,8 @@ import type {
   RaadplegenDierDetailsOptions,
   RaadplegenDierenResponse,
   RaadplegenDierDetailsResponse,
+  RaadplegenDierenJsonResponse,
+  RaadplegenDierDetailsJsonResponse,
   RvoAuthTvsConfig,
   RvoTokenResponse,
 } from "./types"
@@ -36,16 +38,16 @@ const ENDPOINTS = {
     tvsToken: "https://pp2.toegang.overheid.nl/kvo/token",
     ediCropTvs: "https://edicrop-acc.agro.nl/edicrop/EdiCrop-WebService/v2",
     ediCropAba: "https://edicrop-acc.agro.nl/edicrop/EdiCropService",
-    bmsDierenTvs: "https://dierregister-acc.minlnv.nl/bmsservice/services/DierenWS",
-    bmsDierenAba: "https://dierregister-acc.minlnv.nl/bmsservice/services/DierenWS",
+    bmsDierenTvs: "https://dbrbms-acc.agro.nl/ienrservice_air1/services/DierenWS",
+    bmsDierenAba: "https://dbrbms-acc.agro.nl/ienrservice_air1/services/DierenWS",
   },
   production: {
     tvsAuthorize: "https://rd2.toegang.overheid.nl/kvo/authorize",
     tvsToken: "https://rd2.toegang.overheid.nl/kvo/token",
     ediCropTvs: "https://webapplicaties.agro.nl/edicrop/EdiCrop-WebService/v2",
     ediCropAba: "https://webapplicaties.agro.nl/edicrop/EdiCropService",
-    bmsDierenTvs: "https://dierregister.minlnv.nl/bmsservice/services/DierenWS",
-    bmsDierenAba: "https://dierregister.minlnv.nl/bmsservice/services/DierenWS",
+    bmsDierenTvs: "https://dbrbms.agro.nl/ienrservice/services/DierenWS",
+    bmsDierenAba: "https://dbrbms.agro.nl/ienrservice/services/DierenWS",
   },
 }
 
@@ -104,6 +106,14 @@ export interface AuthUrlOptions {
    * It is highly recommended to provide your own verifiable state.
    */
   state?: string
+}
+
+/** Endpoint of a SOAP call that does not go to EDI-Crop. */
+interface SoapEndpoint {
+  /** The webservice URL. */
+  url: string
+  /** Send the ABA credentials as HTTP Basic auth instead of in the SOAP envelope. */
+  basicAuth?: boolean
 }
 
 /** Replaces the ABA password in a SOAP request so it can be logged safely. */
@@ -353,63 +363,81 @@ export class RvoClient {
   }
 
   /**
-   * Calls the `raadplegenDieren` SOAP service.
-   * Retrieves animal registrations (BMS/I&R) for a farm.
+   * Calls the `raadplegenDieren` SOAP service (BMS/I&R DierenWS, "Raadplegen Dieren").
+   * Retrieves the animals registered on a meldingeenheid (UBN) of a houder.
    *
-   * @param options Parameters for the query.
-   * @returns A promise resolving to the parsed response or cleaned JSON.
+   * @param options Selection criteria and output options.
+   * @returns A promise resolving to the raw XML (`'xml'`), the cleaned JSON (`'json'`) or the parsed xml2js object.
+   * @throws RvoSoapFaultError if RVO responds with a SOAP fault.
+   * @throws RvoVerwerkingsresultaatError if RVO reports a blocking error (`'json'` only).
    */
+  public raadplegenDieren(
+    options: RaadplegenDierenOptions & { outputFormat: "json" },
+  ): Promise<RaadplegenDierenJsonResponse>
+  public raadplegenDieren(
+    options: RaadplegenDierenOptions & { outputFormat: "xml" },
+  ): Promise<string>
+  public raadplegenDieren(options: RaadplegenDierenOptions): Promise<RaadplegenDierenResponse>
   public async raadplegenDieren(
     options: RaadplegenDierenOptions,
   ): Promise<RaadplegenDierenResponse> {
     this.validateAuth()
-    const isTvs = this.config.authMode === "TVS"
-
-    const soapXml = buildRaadplegenDierenRequest({
-      ...options,
-      abaCredentials: isTvs ? undefined : this.config.aba,
-    })
-
-    const url = isTvs ? this.config.bmsDierenUrl! : this.config.bmsDierenAbaUrl!
 
     return this.executeSoapRequest<RaadplegenDierenResponse>(
-      soapXml,
+      buildRaadplegenDierenRequest(options),
       options.outputFormat,
       (result: unknown) =>
         transformRaadplegenDieren(result, { enrichResponse: options.enrichResponse }),
       undefined,
-      url,
+      this.getBmsDierenEndpoint(),
     )
   }
 
   /**
-   * Calls the `raadplegenDierDetails` SOAP service.
-   * Retrieves detailed animal registrations (BMS/I&R) for a farm.
+   * Calls the `raadplegenDierDetails` SOAP service
+   * (BMS/I&R DierenWS, "Raadplegen Dier- en merkdetails").
+   * Retrieves the details of an animal, such as verblijfplaatsen, vlaggen, nakomelingen and merken.
    *
-   * @param options Parameters for the query.
-   * @returns A promise resolving to the parsed response or cleaned JSON.
+   * @param options Selection criteria and output options.
+   * @returns A promise resolving to the raw XML (`'xml'`), the cleaned JSON (`'json'`) or the parsed xml2js object.
+   * @throws RvoSoapFaultError if RVO responds with a SOAP fault.
+   * @throws RvoVerwerkingsresultaatError if RVO reports a blocking error (`'json'` only).
    */
+  public raadplegenDierDetails(
+    options: RaadplegenDierDetailsOptions & { outputFormat: "json" },
+  ): Promise<RaadplegenDierDetailsJsonResponse>
+  public raadplegenDierDetails(
+    options: RaadplegenDierDetailsOptions & { outputFormat: "xml" },
+  ): Promise<string>
+  public raadplegenDierDetails(
+    options: RaadplegenDierDetailsOptions,
+  ): Promise<RaadplegenDierDetailsResponse>
   public async raadplegenDierDetails(
     options: RaadplegenDierDetailsOptions,
   ): Promise<RaadplegenDierDetailsResponse> {
     this.validateAuth()
-    const isTvs = this.config.authMode === "TVS"
-
-    const soapXml = buildRaadplegenDierDetailsRequest({
-      ...options,
-      abaCredentials: isTvs ? undefined : this.config.aba,
-    })
-
-    const url = isTvs ? this.config.bmsDierenUrl! : this.config.bmsDierenAbaUrl!
 
     return this.executeSoapRequest<RaadplegenDierDetailsResponse>(
-      soapXml,
+      buildRaadplegenDierDetailsRequest(options),
       options.outputFormat,
       (result: unknown) =>
         transformRaadplegenDierDetails(result, { enrichResponse: options.enrichResponse }),
       undefined,
-      url,
+      this.getBmsDierenEndpoint(),
     )
+  }
+
+  /**
+   * Returns the DierenWS endpoint for the current authentication mode.
+   * I&R uses HTTP Basic auth for ABA (Berichtenboek I&R 3.0.7, §2.3.2).
+   *
+   * @returns The endpoint URL and whether to send HTTP Basic auth.
+   */
+  private getBmsDierenEndpoint(): SoapEndpoint {
+    const isTvs = this.config.authMode === "TVS"
+    return isTvs
+      ? { url: this.config.bmsDierenUrl! }
+      : { url: this.config.bmsDierenAbaUrl!, basicAuth: true }
   }
 
   /**
@@ -435,7 +463,7 @@ export class RvoClient {
    * @param outputFormat Preferred output format (xml, geojson, or json).
    * @param transformer Function to convert parsed XML to GeoJSON or clean JSON.
    * @param faultContext Context of the request, used to explain SOAP faults.
-   * @param customUrl Optional custom endpoint URL.
+   * @param endpoint Optional endpoint (URL and auth style) instead of the EDI-Crop endpoint.
    * @returns A promise resolving to the parsed XML result or transformed output.
    * @throws RvoSoapFaultError if RVO responds with a SOAP fault.
    */
@@ -444,10 +472,10 @@ export class RvoClient {
     outputFormat?: "xml" | "geojson" | "json",
     transformer?: (result: unknown) => TResult,
     faultContext?: RvoSoapFaultContext,
-    customUrl?: string,
+    endpoint?: SoapEndpoint,
   ): Promise<TResult> {
     const isTvs = this.config.authMode === "TVS"
-    const url = customUrl || (isTvs ? this.config.ediCropUrl! : this.config.ediCropAbaUrl!)
+    const url = endpoint?.url ?? (isTvs ? this.config.ediCropUrl! : this.config.ediCropAbaUrl!)
 
     const headers: Record<string, string> = {
       "Content-Type": "text/xml; charset=utf-8",
@@ -455,6 +483,9 @@ export class RvoClient {
 
     if (isTvs && this.accessToken) {
       headers["Authorization"] = `Bearer ${this.accessToken}`
+    } else if (!isTvs && endpoint?.basicAuth && this.config.aba) {
+      const credentials = `${this.config.aba.username}:${this.config.aba.password ?? ""}`
+      headers["Authorization"] = `Basic ${Buffer.from(credentials, "utf8").toString("base64")}`
     }
 
     const timeout = this.config.requestTimeoutMs ?? DEFAULT_REQUEST_TIMEOUT_MS

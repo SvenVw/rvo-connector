@@ -371,7 +371,7 @@ describe("RvoClient (Acceptance Environment)", () => {
       expect(error).toBeInstanceOf(RvoSoapFaultError)
       expect((error as RvoSoapFaultError).ediCode).toBe("EDI009")
       expect((error as RvoSoapFaultError).httpStatus).toBe(500)
-      expect((error as Error).message).toContain("Farmers should omit `farmId`")
+      expect((error as RvoSoapFaultError).hint).toContain("Farmers should omit `farmId`")
     })
 
     it("should not give the farmId hint when farmId was not sent", async () => {
@@ -381,8 +381,8 @@ describe("RvoClient (Acceptance Environment)", () => {
         .catch((e: unknown) => e)
 
       expect(error).toBeInstanceOf(RvoSoapFaultError)
-      expect((error as Error).message).toContain("RVO denied access (EDI009)")
-      expect((error as Error).message).not.toContain("farmId")
+      expect((error as Error).message).toMatch(/^EDI009: Toegang geweigerd/)
+      expect((error as RvoSoapFaultError).hint).not.toContain("farmId")
     })
 
     it("should detect a fault even when the HTTP status is OK", async () => {
@@ -693,6 +693,92 @@ describe("RvoClient (Acceptance Environment)", () => {
 
       expect(mockFetch).toHaveBeenCalledTimes(1)
       expect(result.type).toBe("FeatureCollection")
+    })
+  })
+
+  describe("DierenWS (I&R)", () => {
+    /** Mocks fetch with a DierenWS response and returns the mock. */
+    function mockDierenResponse(body: string): ReturnType<typeof vi.mocked<typeof fetch>> {
+      const mockFetch = vi.mocked(global.fetch)
+      mockFetch.mockResolvedValue({
+        ok: true,
+        status: 200,
+        text: async () => body,
+      } as unknown as Response)
+      return mockFetch
+    }
+
+    const dierenResponse = `<?xml version="1.0"?>
+<soapenv:Envelope xmlns:soapenv="http://schemas.xmlsoap.org/soap/envelope/"><soapenv:Body>
+<raadplegenDierenResponse xmlns="http://www.ienr.org/schemas/types/dieren_v3_0">
+<requestID>1</requestID><selRelatienummerHouder>123</selRelatienummerHouder><selMeldingeenheid>456</selMeldingeenheid>
+<verwerkingsresultaat><succesIndicator>J</succesIndicator></verwerkingsresultaat>
+<dieren><dierLandcode>NL</dierLandcode><dierLevensnummer>123456789</dierLevensnummer></dieren>
+</raadplegenDierenResponse></soapenv:Body></soapenv:Envelope>`
+
+    it("should send ABA credentials as HTTP Basic auth to the DierenWS endpoint", async () => {
+      const client = new RvoClient({
+        authMode: "ABA",
+        environment: "acceptance",
+        clientName: TVS_CLIENT_NAME!,
+        aba: { username: "ienr-user", password: "ienr-pass" },
+      })
+      const mockFetch = mockDierenResponse(dierenResponse)
+
+      const result = await client.raadplegenDieren({
+        selRelatienummerHouder: "123",
+        selMeldingeenheid: "456",
+        outputFormat: "json",
+      })
+
+      expect(mockFetch).toHaveBeenCalledTimes(1)
+      const [url, init] = mockFetch.mock.calls[0]
+      const headers = init?.headers as Record<string, string>
+      expect(url).toBe("https://dbrbms-acc.agro.nl/ienrservice_air1/services/DierenWS")
+      expect(headers["Authorization"]).toBe(
+        `Basic ${Buffer.from("ienr-user:ienr-pass").toString("base64")}`,
+      )
+      expect(init?.body as string).not.toContain("UsernameToken")
+      expect(result.dieren).toHaveLength(1)
+      expect(result.dieren[0].dierLevensnummer).toBe("123456789")
+    })
+
+    it("should send a Bearer token to the DierenWS endpoint in TVS mode", async () => {
+      const client = new RvoClient({
+        authMode: "TVS",
+        environment: "production",
+        clientName: TVS_CLIENT_NAME!,
+        tvs: {
+          clientId: TVS_CLIENT_ID!,
+          redirectUri: TVS_REDIRECT_URI!,
+          pkioPrivateKey: PKIO_PRIVATE_KEY!,
+        },
+      })
+      client.setAccessToken("fake-access-token")
+      const mockFetch = mockDierenResponse(dierenResponse)
+
+      await client.raadplegenDierDetails({ selDierLevensnummer: "NL123456789" })
+
+      const [url, init] = mockFetch.mock.calls[0]
+      const headers = init?.headers as Record<string, string>
+      expect(url).toBe("https://dbrbms.agro.nl/ienrservice/services/DierenWS")
+      expect(headers["Authorization"]).toBe("Bearer fake-access-token")
+    })
+
+    it("should not send HTTP Basic auth to EDI-Crop in ABA mode", async () => {
+      const client = new RvoClient({
+        authMode: "ABA",
+        environment: "acceptance",
+        clientName: TVS_CLIENT_NAME!,
+        aba: { username: "user", password: "pass" },
+      })
+      const mockFetch = mockDierenResponse("<xml>response</xml>")
+
+      await client.opvragenBedrijfspercelen()
+
+      const [, init] = mockFetch.mock.calls[0]
+      const headers = init?.headers as Record<string, string>
+      expect(headers["Authorization"]).toBeUndefined()
     })
   })
 })

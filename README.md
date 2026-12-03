@@ -251,13 +251,22 @@ try {
   })
   console.log("Animal Extensive Details:", detailsResult.dierDetails)
 } catch (error) {
+  // RvoVerwerkingsresultaatError: RVO reported a blocking error (succesIndicator N, soortFoutIndicator F)
   console.error("Error fetching animal data:", error)
 }
 ```
 
+Notes for DierenWS:
+
+- Dates use the I&R format `DD-MM-YYYY` (e.g. `selPeilDatum: "01-01-2026"`).
+- With `outputFormat: "json"`, a blocking error in the `verwerkingsresultaat` is thrown as `RvoVerwerkingsresultaatError`. Warnings stay in `verwerkingsresultaat` of the response.
+- I&R uses a separate ABA account. With ABA, DierenWS calls send the credentials as HTTP Basic auth (Berichtenboek I&R §2.3.2) instead of the WS-Security `UsernameToken` used for EDI-Crop.
+- `raadplegenDierDetails` without `selRelatienummerHouder` (public data only) needs `indNakomelingen: "N"`; an empty value counts as `"J"`, which requires a houder.
+- The I&R acceptance server (`dbrbms-acc.agro.nl`) does not send its intermediate TLS certificate, so Node.js rejects it with `UNABLE_TO_VERIFY_LEAF_SIGNATURE`. Run Node.js with `--use-system-ca` (when the OS trust store can complete the chain, as on Windows) or add the DigiCert intermediate via `NODE_EXTRA_CA_CERTS`. Production sends the full chain.
+
 ### ABA Authentication
 
-If using ABA, simply configure the `aba` options and set `authMode: 'ABA'`. The client will automatically include the `UsernameToken` in the SOAP header. No manual token exchange is required.
+If using ABA, simply configure the `aba` options and set `authMode: 'ABA'`. For EDI-Crop the client automatically includes the `UsernameToken` in the SOAP header; for DierenWS (I&R) it sends the credentials as HTTP Basic auth. No manual token exchange is required.
 
 ```typescript
 const abaClient = new RvoClient({
@@ -305,6 +314,12 @@ This project includes example scripts to demonstrate how to connect to RVO servi
 
    ```bash
    npx tsx examples/request-regelingspercelen-glb-tvs.ts
+   ```
+
+   **ABA Authentication (DierenWS - Animal Registrations):** uses `IENR_ABA_USERNAME` / `IENR_ABA_PASSWORD`.
+
+   ```bash
+   npx tsx examples/request-dieren-aba.ts
    ```
 
    **TVS Authentication (DierenWS - Animal Registrations):**
@@ -356,7 +371,9 @@ Same options as `opvragenRegelingspercelenMest`.
 
 ### SOAP faults (`RvoSoapFaultError`)
 
-When RVO responds with a SOAP fault, the client throws an `RvoSoapFaultError`. It exposes `ediCode`, `ediDescription`, `faultCode`, `faultString`, `httpStatus` and `rawResponse`.
+When RVO responds with a SOAP fault, the client throws an `RvoSoapFaultError`. Its message is RVO's original (Dutch) description, prefixed with the EDI-Crop code, e.g. `EDI009: Toegang geweigerd. U bent niet gemachtigd om deze actie uit te voeren.` It exposes `ediCode`, `ediDescription`, `faultCode`, `faultString`, `httpStatus`, `rawResponse` and, for known codes such as `EDI009`, a `hint` (in English) with the likely causes.
+
+I&R (DierenWS) errors reported in the `verwerkingsresultaat` are thrown as `RvoVerwerkingsresultaatError` in the same way, e.g. `IRD-00213: U bent niet gemachtigd door deze houder`.
 
 ```typescript
 import { RvoSoapFaultError } from "@nmi-agro/rvo-connector"
@@ -366,6 +383,7 @@ try {
 } catch (error) {
   if (error instanceof RvoSoapFaultError && error.ediCode === "EDI009") {
     // Access denied, see below
+    console.error(error.message, error.hint)
   }
 }
 ```

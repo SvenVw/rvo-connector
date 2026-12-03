@@ -668,83 +668,407 @@ export interface RvoTokenResponse {
   [key: string]: unknown
 }
 
+// --- BMS / I&R DierenWS ---
+
 /**
- * Options for the `raadplegenDieren` SOAP service.
+ * A "J" (ja) / "N" (nee) indicator as used by the I&R webservices (domain `IRD_IND_JA_NEE`).
+ */
+export type IenrJaNee = "J" | "N"
+
+/**
+ * Options for the `raadplegenDieren` SOAP service (BMS/I&R DierenWS, "Raadplegen Dieren").
+ *
+ * Field names follow `dieren_v3_0.xsd`. All dates use the I&R format `DD-MM-YYYY`.
+ * See Berichtenboek I&R 3.0.7, chapter 6, for the full selection criteria.
  */
 export interface RaadplegenDierenOptions {
+  /**
+   * Diersoort code (see "Raadplegen Diersoorten"), e.g. `"1"` for rund.
+   * Required unless `selDierLevensnummer` or `selDierOorspronkelijkeID` is given.
+   */
   selDierSoort?: string
+  /** (Alias) land code or ISO number code of the animal, e.g. `"NL"` or `"528"`. */
   selDierLandcode?: string
+  /**
+   * Levensnummer of the animal (max. 15 characters). May contain the land code on the left,
+   * e.g. `"NL12345789012"`. Cannot be combined with `selDierWerknummer`/`selDierWerknummerHoog`.
+   */
   selDierLevensnummer?: string
+  /** Relatienummer of the houder (required). */
   selRelatienummerHouder: string
+  /** Meldingeenheid (UBN) to query (required). */
   selMeldingeenheid: string
+  /** Original (foreign) identification of the animal. Only `selDierSoort` is used next to it. */
   selDierOorspronkelijkeID?: string
-  selPeildatum?: string
-  selPeildatumHoog?: string
+  /**
+   * Start of the period (`DD-MM-YYYY`) in which the animal is (or was) present on the
+   * meldingeenheid. Defaults to the system date at RVO.
+   */
+  selPeilDatum?: string
+  /** End of the period (`DD-MM-YYYY`). Defaults to the system date at RVO. */
+  selPeilDatumHoog?: string
+  /** Lower bound of the werknummer range. */
   selDierWerknummer?: string
+  /** Upper bound of the werknummer range. */
   selDierWerknummerHoog?: string
+  /** Land code of the mother. Required with `selMoederLevensnummer`. */
   selMoederLandcode?: string
+  /** Levensnummer of the mother. Only for diersoort rund. */
   selMoederLevensnummer?: string
+  /** Lower bound of the birth date range (`DD-MM-YYYY`). */
   selGeboorteDatumLaag?: string
+  /** Upper bound of the birth date range (`DD-MM-YYYY`). */
   selGeboorteDatumHoog?: string
+  /** Sex of the animal (domain `IRD_IND_GESLACHT`), e.g. `"V"` or `"M"`. */
   selDierGeslacht?: string
+  /** Only return animals with a flag of this vlagsoort (see "Raadplegen Vlagsoorten"). */
   selVlagsoortCodeReden?: string
-  indDierMetVlagOverslaan?: string
+  /** `"J"` skips animals with the flag given in `selVlagsoortCodeReden`. */
+  indDierMetVlagOverslaan?: IenrJaNee
+  /**
+   * Request remarks on export/food chain suitability (rund, schaap, geit):
+   * `"EXP"`, `"AAN"`, `"AFV"` or `"SLA"`.
+   */
   indExportwaardigheid?: string
+  /** Filter on an exportwaardigheid remark code; wildcards (`*`) allowed, `"S"`/`"F"` limit to slacht/fok. */
   selCodeExportwaardigheid?: string
+  /** Maximum number of animals to return. RVO stops and returns a warning when more are found. */
   aantal?: number
   /**
    * Output format for the response.
-   * - `'xml'`: Returns the raw JavaScript object parsed from the SOAP XML.
-   * - `'json'`: Converts the response to a cleaned JSON array/object structure.
-   * @default 'xml'
+   * - `'xml'`: Returns the raw SOAP XML response as a string.
+   * - `'json'`: Returns a cleaned {@link RaadplegenDierenJsonResponse}.
+   * - omitted: Returns the parsed xml2js object.
    */
   outputFormat?: "xml" | "json"
   /**
-   * If true, enriches the response by adding a `descriptiveValues` object
-   * containing human-readable labels for Diersoort and DierGeslacht,
-   * and mapping J/N indicators to booleans.
+   * If true (only with `outputFormat: 'json'`), adds a `descriptiveValues` object with labels
+   * for diersoort and geslacht codes, and booleans for J/N indicators.
    * @default false
    */
   enrichResponse?: boolean
 }
 
 /**
- * Options for the `raadplegenDierDetails` SOAP service.
+ * Options for the `raadplegenDierDetails` SOAP service
+ * (BMS/I&R DierenWS, "Raadplegen Dier- en merkdetails").
+ *
+ * At least one of `selDierLevensnummer`, `selDierWerknummer` or
+ * `selNummerGezondheidscertificaat` is required. Non-public data is only returned when
+ * `selRelatienummerHouder` is a (former) houder of the animal for which the user is authorised.
+ *
+ * Empty `indVerblijfplaatsen`, `indVlaggen` and `indNakomelingen` count as `"J"`. Without
+ * `selRelatienummerHouder`, set `indNakomelingen: "N"`, otherwise RVO returns IRD-01546.
+ * See Berichtenboek I&R 3.0.7, chapter 6.
  */
 export interface RaadplegenDierDetailsOptions {
+  /** Relatienummer of the houder. Required to receive non-public data and with `selMeldingeenheid`. */
   selRelatienummerHouder?: string
+  /** Meldingeenheid (UBN). Required with `selDierWerknummer` or `selNummerGezondheidscertificaat`. */
   selMeldingeenheid?: string
+  /** (Alias) land code or ISO number code of the animal, e.g. `"NL"` or `"528"`. */
   selDierLandcode?: string
+  /** Levensnummer of the animal (max. 15 characters, may start with the land code). */
   selDierLevensnummer?: string
+  /** Werknummer of the animal on `selMeldingeenheid`. */
   selDierWerknummer?: string
+  /** Diersoort code (see "Raadplegen Diersoorten"). */
   selDierSoort?: string
+  /** Number of a gezondheidscertificaat (import/export, BOVEX). */
   selNummerGezondheidscertificaat?: string
-  indVerblijfplaatsen?: string
-  indBuitenlandseVerblijven?: string
-  indVlaggen?: string
-  indNakomelingen?: string
-  indPaspoorten?: string
-  indMerken?: string
-  indRegistratiesEnInstanties?: string
-  indAndereDatabases?: string
+  /** `"J"` includes the verblijfplaatsen (default `J` when empty). */
+  indVerblijfplaatsen?: IenrJaNee
+  /** `"J"` includes foreign stays (default `N`). */
+  indBuitenlandseVerblijven?: IenrJaNee
+  /** `"J"` includes flags (vlaggen) (default `J` when empty). */
+  indVlaggen?: IenrJaNee
+  /** `"J"` includes offspring (nakomelingen) (default `J` when empty; requires `selRelatienummerHouder`). */
+  indNakomelingen?: IenrJaNee
+  /** `"J"` includes passport data (default `N`). */
+  indPaspoorten?: IenrJaNee
+  /** `"J"` includes all marks (merken) incl. replaced and alias marks (default `N`). */
+  indMerken?: IenrJaNee
+  /** `"J"` includes registrations and instances (default `N`). */
+  indRegistratiesEnInstanties?: IenrJaNee
+  /** Not used anymore by RVO since berichtenboek 2.7.0 (always treated as `"N"`). */
+  indAndereDatabases?: IenrJaNee
+  /** Request exportwaardigheid remarks: `"EXP"`, `"AAN"`, `"AFV"` or `"SLA"`. */
   indExportwaardigheid?: string
+  /** Filter on an exportwaardigheid remark code; wildcards (`*`) allowed. */
   selCodeExportwaardigheid?: string
+  /** Maximum number of animals to return when the selection is not unique. */
   aantal?: number
   /**
    * Output format for the response.
-   * - `'xml'`: Returns the raw JavaScript object parsed from the SOAP XML.
-   * - `'json'`: Converts the response to a cleaned JSON array/object structure.
-   * @default 'xml'
+   * - `'xml'`: Returns the raw SOAP XML response as a string.
+   * - `'json'`: Returns a cleaned {@link RaadplegenDierDetailsJsonResponse}.
+   * - omitted: Returns the parsed xml2js object.
    */
   outputFormat?: "xml" | "json"
   /**
-   * If true, enriches the response by adding a `descriptiveValues` object
-   * containing human-readable labels for Diersoort and DierGeslacht,
-   * and mapping J/N indicators to booleans.
+   * If true (only with `outputFormat: 'json'`), adds a `descriptiveValues` object with labels
+   * for diersoort and geslacht codes, and booleans for J/N indicators.
    * @default false
    */
   enrichResponse?: boolean
 }
 
-export type RaadplegenDierenResponse = any
-export type RaadplegenDierDetailsResponse = any
+/**
+ * A text value in a cleaned DierenWS response. Elements sent as `xsi:nil="true"` become `null`.
+ */
+export type IenrValue = string | null
+
+/**
+ * Human-readable values added by `enrichResponse`: labels for code fields and
+ * booleans for J/N indicators, keyed by the original field name.
+ */
+export type IenrDescriptiveValues = Record<string, string | boolean | null>
+
+/** Fields shared by all cleaned DierenWS records. */
+export interface IenrRecord {
+  /** Only present if `enrichResponse` is true and a field could be described. */
+  descriptiveValues?: IenrDescriptiveValues
+  /** Fields not described in `dieren_v3_0.xsd` are kept as returned. */
+  [field: string]: unknown
+}
+
+/** Additional check result in a `verwerkingsresultaat` (Berichtenboek I&R §11.2). */
+export interface IenrControleResultaat extends IenrRecord {
+  foutcode?: IenrValue
+  foutmelding?: IenrValue
+  soortFoutIndicator?: IenrValue
+}
+
+/** Remark in a `verwerkingsresultaat` (Berichtenboek I&R §11.2). */
+export interface IenrOpmerking extends IenrRecord {
+  soortOpmerking?: IenrValue
+  codeOpmerking?: IenrValue
+  tekstOpmerking?: IenrValue
+}
+
+/**
+ * Processing result returned with every I&R response (Berichtenboek I&R §11.2).
+ * `succesIndicator` is `"J"` or `"N"`; `soortFoutIndicator` `"F"` is a blocking error,
+ * `"W"` a warning.
+ */
+export interface IenrVerwerkingsresultaat extends IenrRecord {
+  foutcode?: IenrValue
+  foutmelding?: IenrValue
+  soortFoutIndicator?: IenrValue
+  succesIndicator?: IenrValue
+  overigeControleResultaten: IenrControleResultaat[]
+  opmerkingen: IenrOpmerking[]
+}
+
+/** Exportwaardigheid remark of an animal. */
+export interface IenrOpmerkingExportwaardigheid extends IenrRecord {
+  codeExportwaardigheid?: IenrValue
+  maatregelCode?: IenrValue
+}
+
+/** An animal in the `raadplegenDieren` response (`dierenType` in `dieren_v3_0.xsd`). */
+export interface IenrDier extends IenrRecord {
+  dierLandcode?: IenrValue
+  dierLevensnummer?: IenrValue
+  dierWerknummer?: IenrValue
+  moederLandcode?: IenrValue
+  moederLevensnummer?: IenrValue
+  dierSoort?: IenrValue
+  /** Birth date (`DD-MM-YYYY`). */
+  geboorteDatum?: IenrValue
+  dierHaarkleur?: IenrValue
+  dierGeslacht?: IenrValue
+  naam?: IenrValue
+  aantalEnkelExportwaardigheid?: IenrValue
+  aantalDubbelExportwaardigheid?: IenrValue
+  dierLandcodeAlias?: IenrValue
+  dierLevensnummerAlias?: IenrValue
+  dierWerknummerAlias?: IenrValue
+  /** Stay on the queried meldingeenheid (dates `DD-MM-YYYY`). */
+  dierVerblijfplaats?: (IenrRecord & { datumIngang?: IenrValue; datumEinde?: IenrValue }) | null
+  opmerkingenExportwaardigheid: IenrOpmerkingExportwaardigheid[]
+}
+
+/**
+ * Cleaned JSON response of `raadplegenDieren` (`outputFormat: 'json'`).
+ * Contains the echoed selection fields, the `verwerkingsresultaat` and the list of animals.
+ */
+export interface RaadplegenDierenJsonResponse extends IenrRecord {
+  requestID?: IenrValue
+  verwerkingsresultaat?: IenrVerwerkingsresultaat
+  dieren: IenrDier[]
+}
+
+/** Animal details (`dierDetailsType` in `dieren_v3_0.xsd`). Dates are `DD-MM-YYYY`. */
+export interface IenrDierDetails extends IenrRecord {
+  dierLandcode?: IenrValue
+  dierLevensnummer?: IenrValue
+  dierWerknummer?: IenrValue
+  dierSoort?: IenrValue
+  dierCategorie?: IenrValue
+  geboorteDatum?: IenrValue
+  importDatum?: IenrValue
+  merkDatumAanbrenging?: IenrValue
+  dierHaarkleur?: IenrValue
+  dierGeslacht?: IenrValue
+  dierOorspronkelijkeIdentificatie?: IenrValue
+  dierHerkomstLandcode?: IenrValue
+  dierOorsprongLandcode?: IenrValue
+  dierKalfdatum?: IenrValue
+  dierPremiestatus?: IenrValue
+  dierEinddatum?: IenrValue
+  dierRedenEinde?: IenrValue
+  moederLandcode?: IenrValue
+  moederLevensnummer?: IenrValue
+  moederWerknummer?: IenrValue
+  moederGeboorteDatum?: IenrValue
+  moederGeslacht?: IenrValue
+  moederHaarkleur?: IenrValue
+  aantalEnkelExportwaardigheid?: IenrValue
+  aantalDubbelExportwaardigheid?: IenrValue
+  brondatabase?: IenrValue
+  dierAliasLandcode?: IenrValue
+  dierAliasLevensnummer?: IenrValue
+  dierAliasWerknummer?: IenrValue
+  dierTijdelijkLandcode?: IenrValue
+  dierTijdelijkLevensnummer?: IenrValue
+  dierTijdelijkWerknummer?: IenrValue
+  dierVervangenLandcode?: IenrValue
+  dierVervangenLevensnummer?: IenrValue
+  dierVervangenWerknummer?: IenrValue
+  datumLaatsteMutatieDierkenmerken?: IenrValue
+  paspoortIdIRD?: IenrValue
+}
+
+/** A stay (verblijfplaats) of the animal on a meldingeenheid. */
+export interface IenrDierVerblijfplaats extends IenrRecord {
+  meldingeenheid?: IenrValue
+  typeBedrijfsvestiging?: IenrValue
+  productiedoel?: IenrValue
+  aanvoerDatumME?: IenrValue
+  afvoerDatumME?: IenrValue
+  registratienummerInrichting?: IenrValue
+  adresOmsME?: IenrValue
+  postcodeOmsME?: IenrValue
+  woonplaatsME?: IenrValue
+  telefoonME?: IenrValue
+  contactGegevensOverig?: IenrValue
+  naam?: IenrValue
+}
+
+/** A stay of the animal abroad. */
+export interface IenrDierBuitenlandsVerblijf extends IenrRecord {
+  buitenlandVerblijfDatumIngang?: IenrValue
+  buitenlandcodePaspoort?: IenrValue
+  buitenlandBedrijfsidentificatie?: IenrValue
+}
+
+/** A flag (vlag) on the animal. */
+export interface IenrDierVlag extends IenrRecord {
+  vlagsoort?: IenrValue
+  maatregelCode?: IenrValue
+  maatregel?: IenrValue
+  datumIngang?: IenrValue
+  datumEinde?: IenrValue
+}
+
+/** Offspring (nakomeling) of the animal. */
+export interface IenrDierNakomeling extends IenrRecord {
+  dierLandcode?: IenrValue
+  dierLevensnummer?: IenrValue
+  dierWerknummer?: IenrValue
+  dierSoort?: IenrValue
+  geboorteDatum?: IenrValue
+  dierGeslacht?: IenrValue
+  dierHaarkleur?: IenrValue
+  meldingeenheidGeboorte?: IenrValue
+  aantalDoodGeboren?: IenrValue
+}
+
+/** A passport order parameter. */
+export interface IenrPaspoortGegeven extends IenrRecord {
+  orderParameterCode?: IenrValue
+  orderParameterOmschrijving?: IenrValue
+  orderParameterWaarde?: IenrValue
+}
+
+/** A mark (merk) of the animal, incl. replaced and alias marks. */
+export interface IenrMerkGegeven extends IenrRecord {
+  codeMerknummersysteem?: IenrValue
+  dierLandcode?: IenrValue
+  dierLevensnummer?: IenrValue
+  merkDatumAanleidingAanbrenging?: IenrValue
+  merkDatumAanbrenging?: IenrValue
+  dierAliasLandcode?: IenrValue
+  dierAliasLevensnummer?: IenrValue
+  merkVervangingslijn?: IenrValue
+  merkInGebruik?: IenrValue
+  redenBlokkade?: IenrValue
+}
+
+/** A registration or instance (portal) involved with the animal. */
+export interface IenrRegistratieEnInstantie extends IenrRecord {
+  gebeurtenisDatum?: IenrValue
+  berichtDatum?: IenrValue
+  berichttype?: IenrValue
+  meldingeenheidInstantie?: IenrValue
+  typeBedrijfsvestiging?: IenrValue
+  registratienummerInrichting?: IenrValue
+  adresOmsME?: IenrValue
+  postcodeOmsME?: IenrValue
+  woonplaatsME?: IenrValue
+  telefoonME?: IenrValue
+  contactGegevensOverig?: IenrValue
+  naam?: IenrValue
+}
+
+/** The detail lists returned for an animal. All lists are always arrays (possibly empty). */
+export interface IenrDierDetailLijsten {
+  dierDetailsVerblijfplaatsen: IenrDierVerblijfplaats[]
+  dierBuitenlandseVerblijven: IenrDierBuitenlandsVerblijf[]
+  dierVlaggen: IenrDierVlag[]
+  dierNakomelingen: IenrDierNakomeling[]
+  opmerkingenExportwaardigheid: IenrOpmerkingExportwaardigheid[]
+  paspoortGegevens: IenrPaspoortGegeven[]
+  merkGegevens: IenrMerkGegeven[]
+  registratiesEnInstanties: IenrRegistratieEnInstantie[]
+}
+
+/** Another animal found by a non-unique `raadplegenDierDetails` selection. */
+export interface IenrOverigDier extends IenrRecord, IenrDierDetailLijsten {
+  dierDetails?: IenrDierDetails
+}
+
+/**
+ * Cleaned JSON response of `raadplegenDierDetails` (`outputFormat: 'json'`).
+ * When more than one animal matches, the others are listed in `overigeDieren`.
+ */
+export interface RaadplegenDierDetailsJsonResponse extends IenrRecord, IenrDierDetailLijsten {
+  requestID?: IenrValue
+  verwerkingsresultaat?: IenrVerwerkingsresultaat
+  dierDetails?: IenrDierDetails
+  overigeDieren: IenrOverigDier[]
+}
+
+/**
+ * Parsed xml2js object of a DierenWS response (returned when `outputFormat` is omitted).
+ */
+export interface IenrXmlResponse {
+  /** Dynamic keys representing the XML structure. */
+  [key: string]: unknown
+}
+
+/**
+ * Response of `raadplegenDieren`: the raw XML string (`'xml'`), the parsed xml2js object
+ * (no `outputFormat`) or the cleaned JSON (`'json'`).
+ */
+export type RaadplegenDierenResponse = string | IenrXmlResponse | RaadplegenDierenJsonResponse
+
+/**
+ * Response of `raadplegenDierDetails`: the raw XML string (`'xml'`), the parsed xml2js object
+ * (no `outputFormat`) or the cleaned JSON (`'json'`).
+ */
+export type RaadplegenDierDetailsResponse =
+  | string
+  | IenrXmlResponse
+  | RaadplegenDierDetailsJsonResponse

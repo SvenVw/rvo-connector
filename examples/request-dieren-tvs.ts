@@ -66,7 +66,8 @@ try {
     output: process.stdout,
   })
 
-  const ask = (query: string) => new Promise<string>((resolve) => rl.question(query, resolve))
+  const ask = (query: string): Promise<string> =>
+    new Promise<string>((resolve) => rl.question(query, resolve))
 
   try {
     const authorizationCodeRaw = await ask(
@@ -92,43 +93,40 @@ try {
     }
 
     const formatRaw = await ask("\nChoose output format (xml/json) [default: json]: ")
-    const formatInput = formatRaw.trim().toLowerCase() || "json"
-    const format: "xml" | "json" = formatInput === "xml" ? "xml" : "json"
-
-    console.log("\n3. Fetching animal list using raadplegenDieren...")
-    const listResult = await client.raadplegenDieren({
-      selRelatienummerHouder: relatieHouder.trim(),
-      selMeldingeenheid: ubn.trim(),
-      outputFormat: format,
-    })
+    const format = formatRaw.trim().toLowerCase() === "xml" ? "xml" : "json"
 
     const tempDir = path.join(process.cwd(), "temp")
     if (!fs.existsSync(tempDir)) {
       fs.mkdirSync(tempDir)
     }
 
-    const listFilename = `output-dieren-lijst.${format === "xml" ? "xml" : "json"}`
-    const listFilePath = path.join(tempDir, listFilename)
-    const listOutput =
-      format === "xml" ? (listResult as string) : JSON.stringify(listResult, null, 2)
-    fs.writeFileSync(listFilePath, listOutput, "utf8")
-    console.log(`Successfully fetched animal list. Output written to: ${listFilePath}`)
+    const selection = {
+      selRelatienummerHouder: relatieHouder.trim(),
+      selMeldingeenheid: ubn.trim(),
+    }
 
-    // If json format was chosen, try to pick the first animal's life number and query details
-    if (format === "json" && listResult.dieren && listResult.dieren.length > 0) {
+    console.log("\n3. Fetching animal list using raadplegenDieren...")
+    if (format === "xml") {
+      const xml = await client.raadplegenDieren({ ...selection, outputFormat: "xml" })
+      const listFilePath = path.join(tempDir, "output-dieren-lijst.xml")
+      fs.writeFileSync(listFilePath, xml, "utf8")
+      console.log(`Successfully fetched animal list. Output written to: ${listFilePath}`)
+    } else {
+      const listResult = await client.raadplegenDieren({ ...selection, outputFormat: "json" })
+      const listFilePath = path.join(tempDir, "output-dieren-lijst.json")
+      fs.writeFileSync(listFilePath, JSON.stringify(listResult, null, 2), "utf8")
+      console.log(`Successfully fetched animal list. Output written to: ${listFilePath}`)
+
+      // Query the details of the first animal in the list
       const firstAnimal = listResult.dieren[0]
-      const dierLevensnummer = firstAnimal.dierLevensnummer
-      const dierLandcode = firstAnimal.dierLandcode
-
-      if (dierLevensnummer) {
+      if (firstAnimal?.dierLevensnummer) {
         console.log(
-          `\n4. Automatically fetching details for first animal (${dierLandcode || "NL"} ${dierLevensnummer})...`,
+          `\n4. Automatically fetching details for first animal (${firstAnimal.dierLandcode ?? "NL"} ${firstAnimal.dierLevensnummer})...`,
         )
         const detailsResult = await client.raadplegenDierDetails({
-          selRelatienummerHouder: relatieHouder.trim(),
-          selMeldingeenheid: ubn.trim(),
-          selDierLevensnummer: dierLevensnummer,
-          selDierLandcode: dierLandcode,
+          ...selection,
+          selDierLevensnummer: firstAnimal.dierLevensnummer,
+          selDierLandcode: firstAnimal.dierLandcode ?? undefined,
           indVerblijfplaatsen: "J",
           indVlaggen: "J",
           indNakomelingen: "J",
@@ -136,13 +134,12 @@ try {
           outputFormat: "json",
         })
 
-        const detailsFilename = "output-dier-details.json"
-        const detailsFilePath = path.join(tempDir, detailsFilename)
+        const detailsFilePath = path.join(tempDir, "output-dier-details.json")
         fs.writeFileSync(detailsFilePath, JSON.stringify(detailsResult, null, 2), "utf8")
         console.log(`Successfully fetched animal details. Output written to: ${detailsFilePath}`)
+      } else {
+        console.log("\nNo animals found in the returned list to query details for.")
       }
-    } else if (format === "json") {
-      console.log("\nNo animals found in the returned list to query details for.")
     }
   } finally {
     rl.close()
