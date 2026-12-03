@@ -29,13 +29,14 @@ export function parsePosList(posList: string): number[][] {
   return points
 }
 
+// Build the converter once: `proj4(from, to, point)` sets up both projections on every call
+const rdNewToWgs84 = proj4("EPSG:28992", "EPSG:4326")
+
 /**
  * Transforms an array of coordinates from RD New (EPSG:28992) to WGS84 (EPSG:4326).
  */
 export function transformCoordinates(coordinates: number[][]): number[][] {
-  return coordinates.map((point) => {
-    return proj4("EPSG:28992", "EPSG:4326", point)
-  })
+  return coordinates.map((point) => rdNewToWgs84.forward(point))
 }
 
 /**
