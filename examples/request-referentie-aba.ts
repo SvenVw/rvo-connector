@@ -51,6 +51,13 @@ try {
     return basePath
   }
 
+  // Newlines and other control characters (C0 and C1), which could forge or garble log lines
+  // oxlint-disable-next-line no-control-regex -- matching control characters is the point
+  const controlCharacters = /[\u0000-\u001f\u007f-\u009f]/g
+
+  /** Makes a value from an RVO response safe to print: removes newlines and other control characters. */
+  const printable = (value: unknown): string => String(value).replace(controlCharacters, "")
+
   // The code lists need no machtiging, so they can be requested in parallel without a houder.
   // Each list is requested twice: as cleaned JSON and as the raw XML RVO sends.
   const [haarkleuren, landen, diersoorten, redenenEinde, indStal] = await Promise.all([
@@ -71,23 +78,27 @@ try {
 
   console.log("\nOutput written to (.json and .xml):")
   console.log(
-    `  Haarkleuren: ${haarkleuren.haarkleur.length} -> ${save("haarkleuren", haarkleuren, haarkleurenXml)}`,
+    `  Haarkleuren: ${printable(haarkleuren.haarkleur.length)} -> ${save("haarkleuren", haarkleuren, haarkleurenXml)}`,
   )
-  console.log(`  Landen: ${landen.land.length} -> ${save("landen", landen, landenXml)}`)
+  console.log(`  Landen: ${printable(landen.land.length)} -> ${save("landen", landen, landenXml)}`)
   console.log(
-    `  Diersoorten: ${diersoorten.diersoorten.length} -> ${save("diersoorten", diersoorten, diersoortenXml)}`,
+    `  Diersoorten: ${printable(diersoorten.diersoorten.length)} -> ${save("diersoorten", diersoorten, diersoortenXml)}`,
   )
   console.log(
-    `  Reden einde: ${redenenEinde.domein.length} -> ${save("reden-einde", redenenEinde, redenenEindeXml)}`,
+    `  Reden einde: ${printable(redenenEinde.domein.length)} -> ${save("reden-einde", redenenEinde, redenenEindeXml)}`,
   )
-  console.log(`  indStal: ${indStal.domein.length} -> ${save("ind-stal", indStal, indStalXml)}`)
+  console.log(
+    `  indStal: ${printable(indStal.domein.length)} -> ${save("ind-stal", indStal, indStalXml)}`,
+  )
 
   // indStal is a code from domain IRD_IND_STAL ("1", "2" or "3"), not a J/N indicator
   const indStalLabels = new Map(indStal.domein.map((d) => [d.code, d.omschrijving]))
   console.log("\nHow stallen are registered per meldbare diersoort (indStal):")
   for (const diersoort of diersoorten.diersoorten.filter((d) => d.indMelding === "J")) {
     const label = indStalLabels.get(diersoort.indStal ?? null) ?? "-"
-    console.log(`  ${diersoort.code} ${diersoort.naam}: ${diersoort.indStal} (${label})`)
+    console.log(
+      `  ${printable(diersoort.code)} ${printable(diersoort.naam)}: ${printable(diersoort.indStal)} (${printable(label)})`,
+    )
   }
 } catch (error) {
   console.error("\nAn error occurred:", error)

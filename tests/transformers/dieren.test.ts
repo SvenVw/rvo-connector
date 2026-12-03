@@ -39,7 +39,7 @@ describe("transformRaadplegenDieren", () => {
     expect(result.requestID).toBe("12345")
     expect(result.relatienummerHouder).toBe("123456")
     expect(Array.isArray(result.dieren)).toBe(true)
-    expect(result.dieren.length).toBe(1)
+    expect(result.dieren).toHaveLength(1)
     expect(result.dieren[0].dierLandcode).toBe("NL")
     expect(result.dieren[0].dierLevensnummer).toBe("444440455")
     expect(result.dieren[0].moederLandcode).toBe("NL")
@@ -57,7 +57,7 @@ describe("transformRaadplegenDieren", () => {
     }
 
     const result = transformRaadplegenDieren(rawXml2js)
-    expect(result.dieren.length).toBe(2)
+    expect(result.dieren).toHaveLength(2)
     expect(result.dieren[0].dierLevensnummer).toBe("1")
     expect(result.dieren[1].dierLevensnummer).toBe("2")
   })
