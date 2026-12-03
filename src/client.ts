@@ -13,23 +13,45 @@ import type {
   RaadplegenDierDetailsResponse,
   RaadplegenDierenJsonResponse,
   RaadplegenDierDetailsJsonResponse,
+  IenrReferentieOptions,
+  IenrReferentieResponse,
+  RaadplegenDomeinenOptions,
+  RaadplegenHaarkleurenJsonResponse,
+  RaadplegenLandenJsonResponse,
+  RaadplegenDiersoortenJsonResponse,
+  RaadplegenDomeinenJsonResponse,
   RvoAuthTvsConfig,
   RvoTokenResponse,
 } from "./types"
 import { TvsAuth } from "./auth/tvs"
 import { RvoSoapFaultError, parseSoapFault, type RvoSoapFaultContext } from "./errors"
-import { DEFAULT_REQUEST_TIMEOUT_MS } from "./utils/constants"
+import { DEFAULT_REQUEST_TIMEOUT_MS, IENR_CODELISTS_RETRY_MS } from "./utils/constants"
 import {
   buildBedrijfspercelenRequest,
   buildRegelingspercelenMestRequest,
   buildRegelingspercelenGLBRequest,
   buildRaadplegenDierenRequest,
   buildRaadplegenDierDetailsRequest,
+  buildRaadplegenHaarkleurenRequest,
+  buildRaadplegenLandenRequest,
+  buildRaadplegenDiersoortenRequest,
+  buildRaadplegenDomeinenRequest,
 } from "./soap/builder"
 import { transformBedrijfspercelenToGeoJSON } from "./transformers/bedrijfspercelen"
 import { transformRegelingspercelenMestToGeoJSON } from "./transformers/regelingspercelen-mest"
 import { transformRegelingspercelenGLBToGeoJSON } from "./transformers/regelingspercelen-glb"
-import { transformRaadplegenDieren, transformRaadplegenDierDetails } from "./transformers/dieren"
+import {
+  transformRaadplegenDieren,
+  transformRaadplegenDierDetails,
+  type IenrCodelists,
+} from "./transformers/dieren"
+import {
+  toCodeLabels,
+  transformRaadplegenDiersoorten,
+  transformRaadplegenDomeinen,
+  transformRaadplegenHaarkleuren,
+  transformRaadplegenLanden,
+} from "./transformers/referentie"
 
 // Default Endpoints for different environments
 const ENDPOINTS = {
@@ -40,6 +62,8 @@ const ENDPOINTS = {
     ediCropAba: "https://edicrop-acc.agro.nl/edicrop/EdiCropService",
     bmsDierenTvs: "https://dbrbms-acc.agro.nl/ienrservice_air1/services/DierenWS",
     bmsDierenAba: "https://dbrbms-acc.agro.nl/ienrservice_air1/services/DierenWS",
+    bmsReferentieTvs: "https://dbrbms-acc.agro.nl/ienrservice_air1/services/ReferentieWS",
+    bmsReferentieAba: "https://dbrbms-acc.agro.nl/ienrservice_air1/services/ReferentieWS",
   },
   production: {
     tvsAuthorize: "https://rd2.toegang.overheid.nl/kvo/authorize",
@@ -48,6 +72,8 @@ const ENDPOINTS = {
     ediCropAba: "https://webapplicaties.agro.nl/edicrop/EdiCropService",
     bmsDierenTvs: "https://dbrbms.agro.nl/ienrservice/services/DierenWS",
     bmsDierenAba: "https://dbrbms.agro.nl/ienrservice/services/DierenWS",
+    bmsReferentieTvs: "https://dbrbms.agro.nl/ienrservice/services/ReferentieWS",
+    bmsReferentieAba: "https://dbrbms.agro.nl/ienrservice/services/ReferentieWS",
   },
 }
 
@@ -65,6 +91,8 @@ const EHERKENNING_SCOPES = {
  * - `'opvragenRegelingspercelenGLB'`: Retrieve regulation fields for GLB (BISS/ECO).
  * - `'raadplegenDieren'`: Retrieve animal registrations (BMS/I&R).
  * - `'raadplegenDierDetails'`: Retrieve animal details (BMS/I&R).
+ * - `'raadplegenHaarkleuren'`, `'raadplegenLanden'`, `'raadplegenDiersoorten'`,
+ *   `'raadplegenDomeinen'`: Retrieve I&R code lists (BMS/I&R ReferentieWS).
  */
 export type RvoService =
   | "opvragenBedrijfspercelen"
@@ -73,6 +101,10 @@ export type RvoService =
   | "opvragenRegelingspercelenGLB"
   | "raadplegenDieren"
   | "raadplegenDierDetails"
+  | "raadplegenHaarkleuren"
+  | "raadplegenLanden"
+  | "raadplegenDiersoorten"
+  | "raadplegenDomeinen"
 
 const SERVICE_SCOPES: Record<RvoService, string> = {
   opvragenBedrijfspercelen: "RVO-WS.GEO.bp.lezen",
@@ -81,6 +113,11 @@ const SERVICE_SCOPES: Record<RvoService, string> = {
   opvragenRegelingspercelenGLB: "RVO-WS.GEO.rp.lezen",
   raadplegenDieren: "RVO-WS.IenR.Raadplegen",
   raadplegenDierDetails: "RVO-WS.IenR.Raadplegen",
+  // Not documented by RVO for ReferentieWS; assumed to be the same as DierenWS
+  raadplegenHaarkleuren: "RVO-WS.IenR.Raadplegen",
+  raadplegenLanden: "RVO-WS.IenR.Raadplegen",
+  raadplegenDiersoorten: "RVO-WS.IenR.Raadplegen",
+  raadplegenDomeinen: "RVO-WS.IenR.Raadplegen",
 }
 
 /**
@@ -135,6 +172,10 @@ export class RvoClient {
   private readonly tvsAuth?: TvsAuth
   /** Current OAuth 2.0 access token. */
   private accessToken?: string
+  /** I&R ReferentieWS code lists for `enrichResponse`, loaded once per client. */
+  private ienrCodelists?: Promise<IenrCodelists | undefined>
+  /** When loading the code lists last failed (`Date.now()`), if it did. */
+  private ienrCodelistsFailedAt?: number
 
   /**
    * Creates a new instance of the RvoClient.
@@ -165,6 +206,8 @@ export class RvoClient {
     const ediCropAbaUrl = this.config.ediCropAbaUrl || envEndpoints.ediCropAba
     const bmsDierenTvsUrl = this.config.bmsDierenUrl || envEndpoints.bmsDierenTvs
     const bmsDierenAbaUrl = this.config.bmsDierenAbaUrl || envEndpoints.bmsDierenAba
+    const bmsReferentieTvsUrl = this.config.bmsReferentieUrl || envEndpoints.bmsReferentieTvs
+    const bmsReferentieAbaUrl = this.config.bmsReferentieAbaUrl || envEndpoints.bmsReferentieAba
 
     // Configure TVS Auth
     if (this.config.authMode === "TVS") {
@@ -196,6 +239,8 @@ export class RvoClient {
     this.config.ediCropAbaUrl = ediCropAbaUrl
     this.config.bmsDierenUrl = bmsDierenTvsUrl
     this.config.bmsDierenAbaUrl = bmsDierenAbaUrl
+    this.config.bmsReferentieUrl = bmsReferentieTvsUrl
+    this.config.bmsReferentieAbaUrl = bmsReferentieAbaUrl
   }
 
   // --- Auth Methods (TVS) ---
@@ -382,14 +427,23 @@ export class RvoClient {
     options: RaadplegenDierenOptions,
   ): Promise<RaadplegenDierenResponse> {
     this.validateAuth()
+    const soapXml = buildRaadplegenDierenRequest(options)
+    const endpoint = this.getBmsDierenEndpoint()
+
+    if (options.outputFormat === "json" && options.enrichResponse) {
+      const [result, codelists] = await Promise.all([
+        this.executeSoapRequest<unknown>(soapXml, undefined, undefined, undefined, endpoint),
+        this.getIenrCodelists(),
+      ])
+      return transformRaadplegenDieren(result, { enrichResponse: true, codelists })
+    }
 
     return this.executeSoapRequest<RaadplegenDierenResponse>(
-      buildRaadplegenDierenRequest(options),
+      soapXml,
       options.outputFormat,
-      (result: unknown) =>
-        transformRaadplegenDieren(result, { enrichResponse: options.enrichResponse }),
+      (result: unknown) => transformRaadplegenDieren(result),
       undefined,
-      this.getBmsDierenEndpoint(),
+      endpoint,
     )
   }
 
@@ -416,15 +470,189 @@ export class RvoClient {
     options: RaadplegenDierDetailsOptions,
   ): Promise<RaadplegenDierDetailsResponse> {
     this.validateAuth()
+    const soapXml = buildRaadplegenDierDetailsRequest(options)
+    const endpoint = this.getBmsDierenEndpoint()
+
+    if (options.outputFormat === "json" && options.enrichResponse) {
+      const [result, codelists] = await Promise.all([
+        this.executeSoapRequest<unknown>(soapXml, undefined, undefined, undefined, endpoint),
+        this.getIenrCodelists(),
+      ])
+      return transformRaadplegenDierDetails(result, { enrichResponse: true, codelists })
+    }
 
     return this.executeSoapRequest<RaadplegenDierDetailsResponse>(
-      buildRaadplegenDierDetailsRequest(options),
+      soapXml,
       options.outputFormat,
-      (result: unknown) =>
-        transformRaadplegenDierDetails(result, { enrichResponse: options.enrichResponse }),
+      (result: unknown) => transformRaadplegenDierDetails(result),
       undefined,
-      this.getBmsDierenEndpoint(),
+      endpoint,
     )
+  }
+
+  /**
+   * Calls the `raadplegenHaarkleuren` SOAP service (BMS/I&R ReferentieWS, "Raadplegen Haarkleuren").
+   * Retrieves the haarkleur (coat colour) codes of all diersoorten.
+   *
+   * @param options Output options.
+   * @returns A promise resolving to the raw XML (`'xml'`), the cleaned JSON (`'json'`) or the parsed xml2js object.
+   * @throws RvoSoapFaultError if RVO responds with a SOAP fault.
+   */
+  public raadplegenHaarkleuren(
+    options: IenrReferentieOptions & { outputFormat: "json" },
+  ): Promise<RaadplegenHaarkleurenJsonResponse>
+  public raadplegenHaarkleuren(
+    options: IenrReferentieOptions & { outputFormat: "xml" },
+  ): Promise<string>
+  public raadplegenHaarkleuren(
+    options?: IenrReferentieOptions,
+  ): Promise<IenrReferentieResponse<RaadplegenHaarkleurenJsonResponse>>
+  public async raadplegenHaarkleuren(
+    options: IenrReferentieOptions = {},
+  ): Promise<IenrReferentieResponse<RaadplegenHaarkleurenJsonResponse>> {
+    this.validateAuth()
+    return this.executeSoapRequest<IenrReferentieResponse<RaadplegenHaarkleurenJsonResponse>>(
+      buildRaadplegenHaarkleurenRequest(),
+      options.outputFormat,
+      transformRaadplegenHaarkleuren,
+      undefined,
+      this.getBmsReferentieEndpoint(),
+    )
+  }
+
+  /**
+   * Calls the `raadplegenLanden` SOAP service (BMS/I&R ReferentieWS, "Raadplegen Landen").
+   * Retrieves all land codes, including aliases such as `GR` for `EL`.
+   *
+   * @param options Output options.
+   * @returns A promise resolving to the raw XML (`'xml'`), the cleaned JSON (`'json'`) or the parsed xml2js object.
+   * @throws RvoSoapFaultError if RVO responds with a SOAP fault.
+   */
+  public raadplegenLanden(
+    options: IenrReferentieOptions & { outputFormat: "json" },
+  ): Promise<RaadplegenLandenJsonResponse>
+  public raadplegenLanden(options: IenrReferentieOptions & { outputFormat: "xml" }): Promise<string>
+  public raadplegenLanden(
+    options?: IenrReferentieOptions,
+  ): Promise<IenrReferentieResponse<RaadplegenLandenJsonResponse>>
+  public async raadplegenLanden(
+    options: IenrReferentieOptions = {},
+  ): Promise<IenrReferentieResponse<RaadplegenLandenJsonResponse>> {
+    this.validateAuth()
+    return this.executeSoapRequest<IenrReferentieResponse<RaadplegenLandenJsonResponse>>(
+      buildRaadplegenLandenRequest(),
+      options.outputFormat,
+      transformRaadplegenLanden,
+      undefined,
+      this.getBmsReferentieEndpoint(),
+    )
+  }
+
+  /**
+   * Calls the `raadplegenDiersoorten` SOAP service (BMS/I&R ReferentieWS, "Raadplegen Diersoorten").
+   * Retrieves all diersoorten, with their productiedoelen and meldbare child diersoorten.
+   *
+   * @param options Output options.
+   * @returns A promise resolving to the raw XML (`'xml'`), the cleaned JSON (`'json'`) or the parsed xml2js object.
+   * @throws RvoSoapFaultError if RVO responds with a SOAP fault.
+   */
+  public raadplegenDiersoorten(
+    options: IenrReferentieOptions & { outputFormat: "json" },
+  ): Promise<RaadplegenDiersoortenJsonResponse>
+  public raadplegenDiersoorten(
+    options: IenrReferentieOptions & { outputFormat: "xml" },
+  ): Promise<string>
+  public raadplegenDiersoorten(
+    options?: IenrReferentieOptions,
+  ): Promise<IenrReferentieResponse<RaadplegenDiersoortenJsonResponse>>
+  public async raadplegenDiersoorten(
+    options: IenrReferentieOptions = {},
+  ): Promise<IenrReferentieResponse<RaadplegenDiersoortenJsonResponse>> {
+    this.validateAuth()
+    return this.executeSoapRequest<IenrReferentieResponse<RaadplegenDiersoortenJsonResponse>>(
+      buildRaadplegenDiersoortenRequest(),
+      options.outputFormat,
+      transformRaadplegenDiersoorten,
+      undefined,
+      this.getBmsReferentieEndpoint(),
+    )
+  }
+
+  /**
+   * Calls the `raadplegenDomeinen` SOAP service (BMS/I&R ReferentieWS, "Raadplegen Domeinen").
+   * Retrieves the codes of an I&R domain, e.g. `IRD_CODE_REDEN_EINDE_DIR` (reden einde).
+   *
+   * @param options The domain and output options.
+   * @returns A promise resolving to the raw XML (`'xml'`), the cleaned JSON (`'json'`) or the parsed xml2js object.
+   * @throws RvoSoapFaultError if RVO responds with a SOAP fault.
+   */
+  public raadplegenDomeinen(
+    options: RaadplegenDomeinenOptions & { outputFormat: "json" },
+  ): Promise<RaadplegenDomeinenJsonResponse>
+  public raadplegenDomeinen(
+    options: RaadplegenDomeinenOptions & { outputFormat: "xml" },
+  ): Promise<string>
+  public raadplegenDomeinen(
+    options: RaadplegenDomeinenOptions,
+  ): Promise<IenrReferentieResponse<RaadplegenDomeinenJsonResponse>>
+  public async raadplegenDomeinen(
+    options: RaadplegenDomeinenOptions,
+  ): Promise<IenrReferentieResponse<RaadplegenDomeinenJsonResponse>> {
+    this.validateAuth()
+    return this.executeSoapRequest<IenrReferentieResponse<RaadplegenDomeinenJsonResponse>>(
+      buildRaadplegenDomeinenRequest(options.selDomeincode),
+      options.outputFormat,
+      transformRaadplegenDomeinen,
+      undefined,
+      this.getBmsReferentieEndpoint(),
+    )
+  }
+
+  /**
+   * Returns the I&R code lists used by `enrichResponse`, loading them once per client.
+   * A failed load is remembered for `IENR_CODELISTS_RETRY_MS`, so a lasting failure (e.g. no
+   * access to ReferentieWS) does not repeat the requests to RVO on every call.
+   *
+   * @returns The code lists, or undefined if they could not be loaded (a warning is logged once per failure).
+   */
+  private getIenrCodelists(): Promise<IenrCodelists | undefined> {
+    const failedAt = this.ienrCodelistsFailedAt
+    if (failedAt !== undefined && Date.now() - failedAt >= IENR_CODELISTS_RETRY_MS) {
+      this.ienrCodelists = undefined
+      this.ienrCodelistsFailedAt = undefined
+    }
+
+    this.ienrCodelists ??= this.loadIenrCodelists().catch((error: unknown) => {
+      this.ienrCodelistsFailedAt = Date.now()
+      const reason = error instanceof Error ? error.message : String(error)
+      console.warn(
+        `[rvo-connector] Could not load the I&R code lists from ReferentieWS, using the built-in labels for the next ${IENR_CODELISTS_RETRY_MS / 60000} minutes: ${reason}`,
+      )
+      return undefined
+    })
+    return this.ienrCodelists
+  }
+
+  /**
+   * Requests the code lists for `enrichResponse` from I&R ReferentieWS, in parallel.
+   *
+   * @returns The labels by code for each list.
+   */
+  private async loadIenrCodelists(): Promise<IenrCodelists> {
+    const [diersoorten, geslachten, haarkleuren, landen, redenenEinde] = await Promise.all([
+      this.raadplegenDiersoorten({ outputFormat: "json" }),
+      this.raadplegenDomeinen({ selDomeincode: "IRD_IND_GESLACHT", outputFormat: "json" }),
+      this.raadplegenHaarkleuren({ outputFormat: "json" }),
+      this.raadplegenLanden({ outputFormat: "json" }),
+      this.raadplegenDomeinen({ selDomeincode: "IRD_CODE_REDEN_EINDE_DIR", outputFormat: "json" }),
+    ])
+    return {
+      Diersoort: toCodeLabels(diersoorten.diersoorten, "naam"),
+      DierGeslacht: toCodeLabels(geslachten.domein, "omschrijving"),
+      Haarkleur: toCodeLabels(haarkleuren.haarkleur, "omschrijving"),
+      Land: toCodeLabels(landen.land, "naam"),
+      RedenEinde: toCodeLabels(redenenEinde.domein, "omschrijving"),
+    }
   }
 
   /**
@@ -438,6 +666,19 @@ export class RvoClient {
     return isTvs
       ? { url: this.config.bmsDierenUrl! }
       : { url: this.config.bmsDierenAbaUrl!, basicAuth: true }
+  }
+
+  /**
+   * Returns the ReferentieWS endpoint for the current authentication mode (HTTP Basic auth for
+   * ABA, like DierenWS).
+   *
+   * @returns The endpoint URL and whether to send HTTP Basic auth.
+   */
+  private getBmsReferentieEndpoint(): SoapEndpoint {
+    const isTvs = this.config.authMode === "TVS"
+    return isTvs
+      ? { url: this.config.bmsReferentieUrl! }
+      : { url: this.config.bmsReferentieAbaUrl!, basicAuth: true }
   }
 
   /**

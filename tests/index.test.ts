@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach, beforeAll } from "vitest"
 import { RvoClient, RvoSoapFaultError } from "../src/index"
+import { IENR_CODELISTS_RETRY_MS } from "../src/utils/constants"
 import "dotenv/config"
 
 global.fetch = vi.fn()
@@ -779,6 +780,160 @@ describe("RvoClient (Acceptance Environment)", () => {
       const [, init] = mockFetch.mock.calls[0]
       const headers = init?.headers as Record<string, string>
       expect(headers["Authorization"]).toBeUndefined()
+    })
+  })
+
+  describe("ReferentieWS (I&R)", () => {
+    const REFERENTIE_URL = "https://dbrbms-acc.agro.nl/ienrservice_air1/services/ReferentieWS"
+    const NS = 'xmlns="http://www.ienr.org/schemas/types/referentie_v3_0"'
+
+    /** Wraps a response body in a SOAP envelope. */
+    function soap(body: string): string {
+      return `<?xml version="1.0"?><soapenv:Envelope xmlns:soapenv="http://schemas.xmlsoap.org/soap/envelope/"><soapenv:Body>${body}</soapenv:Body></soapenv:Envelope>`
+    }
+
+    /** ReferentieWS responses by request element (and domain for raadplegenDomeinen). */
+    const referentieResponses: Record<string, string> = {
+      raadplegenDiersoorten: `<raadplegenDiersoortenResponse ${NS}><diersoorten><code>1</code><naam>Rund (live)</naam></diersoorten></raadplegenDiersoortenResponse>`,
+      raadplegenHaarkleuren: `<raadplegenHaarkleurenResponse ${NS}><haarkleur><code>ZB</code><omschrijving>Zwartbont</omschrijving></haarkleur></raadplegenHaarkleurenResponse>`,
+      raadplegenLanden: `<raadplegenLandenResponse ${NS}><land><code>NL</code><naam>NEDERLAND</naam></land></raadplegenLandenResponse>`,
+      IRD_IND_GESLACHT: `<raadplegenDomeinenResponse ${NS}><domein><code>V</code><omschrijving>Vrouwelijk (live)</omschrijving></domein></raadplegenDomeinenResponse>`,
+      IRD_CODE_REDEN_EINDE_DIR: `<raadplegenDomeinenResponse ${NS}><domein><code>SL</code><omschrijving>Slacht</omschrijving></domein></raadplegenDomeinenResponse>`,
+    }
+
+    const dierenResponse = soap(
+      `<raadplegenDierenResponse xmlns="http://www.ienr.org/schemas/types/dieren_v3_0"><verwerkingsresultaat><succesIndicator>J</succesIndicator></verwerkingsresultaat><dieren><dierLandcode>NL</dierLandcode><dierSoort>1</dierSoort><dierGeslacht>V</dierGeslacht><dierHaarkleur>ZB</dierHaarkleur></dieren></raadplegenDierenResponse>`,
+    )
+
+    /** Answers DierenWS with `dierenResponse` and ReferentieWS from `referentieResponses`. */
+    function mockIenr(referentieStatus = 200): ReturnType<typeof vi.mocked<typeof fetch>> {
+      const mockFetch = vi.mocked(global.fetch)
+      mockFetch.mockReset()
+      mockFetch.mockImplementation(async (url, init) => {
+        const body = init?.body as string
+        if (url !== REFERENTIE_URL) {
+          return { ok: true, status: 200, text: async () => dierenResponse } as unknown as Response
+        }
+        const key = Object.keys(referentieResponses).find((k) =>
+          body.includes(k.startsWith("IRD_") ? `>${k}<` : `<ref:${k}>`),
+        )
+        const text =
+          referentieStatus === 200 && key ? soap(referentieResponses[key]) : "Service Unavailable"
+        return {
+          ok: referentieStatus < 400,
+          status: referentieStatus,
+          text: async () => text,
+        } as unknown as Response
+      })
+      return mockFetch
+    }
+
+    /** An ABA client for the acceptance environment. */
+    function abaClient(): RvoClient {
+      return new RvoClient({
+        authMode: "ABA",
+        environment: "acceptance",
+        clientName: TVS_CLIENT_NAME!,
+        aba: { username: "ienr-user", password: "ienr-pass" },
+      })
+    }
+
+    const dierenOptions = { selRelatienummerHouder: "123", selMeldingeenheid: "456" }
+
+    it("should call raadplegenDomeinen with HTTP Basic auth and return the codes", async () => {
+      const mockFetch = mockIenr()
+
+      const result = await abaClient().raadplegenDomeinen({
+        selDomeincode: "IRD_CODE_REDEN_EINDE_DIR",
+        outputFormat: "json",
+      })
+
+      const [url, init] = mockFetch.mock.calls[0]
+      const headers = init?.headers as Record<string, string>
+      expect(url).toBe(REFERENTIE_URL)
+      expect(headers["Authorization"]).toBe(
+        `Basic ${Buffer.from("ienr-user:ienr-pass").toString("base64")}`,
+      )
+      expect(init?.body as string).toContain(
+        "<ref:selDomeincode>IRD_CODE_REDEN_EINDE_DIR</ref:selDomeincode>",
+      )
+      expect(result.domein).toEqual([{ code: "SL", omschrijving: "Slacht" }])
+    })
+
+    it("should enrich with the live code lists and load them only once", async () => {
+      const mockFetch = mockIenr()
+      const client = abaClient()
+
+      const first = await client.raadplegenDieren({
+        ...dierenOptions,
+        outputFormat: "json",
+        enrichResponse: true,
+      })
+      expect(mockFetch).toHaveBeenCalledTimes(6)
+      expect(first.dieren[0].descriptiveValues).toEqual({
+        dierLandcode: "NEDERLAND",
+        dierSoort: "Rund (live)",
+        dierGeslacht: "Vrouwelijk (live)",
+        dierHaarkleur: "Zwartbont",
+      })
+
+      await client.raadplegenDieren({
+        ...dierenOptions,
+        outputFormat: "json",
+        enrichResponse: true,
+      })
+      expect(mockFetch).toHaveBeenCalledTimes(7)
+    })
+
+    it("should not load the code lists without enrichResponse", async () => {
+      const mockFetch = mockIenr()
+
+      await abaClient().raadplegenDieren({ ...dierenOptions, outputFormat: "json" })
+
+      expect(mockFetch).toHaveBeenCalledTimes(1)
+    })
+
+    it("should fall back to the built-in labels and retry only after 5 minutes when ReferentieWS fails", async () => {
+      const mockFetch = mockIenr(503)
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
+      const client = abaClient()
+
+      const result = await client.raadplegenDieren({
+        ...dierenOptions,
+        outputFormat: "json",
+        enrichResponse: true,
+      })
+
+      expect(result.dieren[0].descriptiveValues).toEqual({
+        dierSoort: "Rund",
+        dierGeslacht: "Vrouwelijk",
+      })
+      expect(warn).toHaveBeenCalledTimes(1)
+      expect(warn.mock.calls[0][0]).toContain("using the built-in labels for the next 5 minutes")
+
+      // Within the retry window: only the DierenWS request, no new warning
+      const now = Date.now()
+      const clock = vi.spyOn(Date, "now").mockReturnValue(now + IENR_CODELISTS_RETRY_MS - 1)
+      mockFetch.mockClear()
+      await client.raadplegenDieren({
+        ...dierenOptions,
+        outputFormat: "json",
+        enrichResponse: true,
+      })
+      expect(mockFetch).toHaveBeenCalledTimes(1)
+      expect(warn).toHaveBeenCalledTimes(1)
+
+      // After the retry window: the code lists are requested again
+      clock.mockReturnValue(now + IENR_CODELISTS_RETRY_MS)
+      mockFetch.mockClear()
+      await client.raadplegenDieren({
+        ...dierenOptions,
+        outputFormat: "json",
+        enrichResponse: true,
+      })
+      expect(mockFetch).toHaveBeenCalledTimes(6)
+      clock.mockRestore()
+      warn.mockRestore()
     })
   })
 })

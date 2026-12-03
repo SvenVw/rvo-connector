@@ -30,6 +30,7 @@ Before using this package, ensure you have completed the following steps with RV
   - `OpvragenRegelingspercelenGLB`: Retrieve `Regelingspercelen nGLB` (BISS/ECO).
   - `raadplegenDieren`: Retrieve registered animal list (BMS/I&R DierenWS).
   - `raadplegenDierDetails`: Retrieve extensive details for an individual animal (BMS/I&R DierenWS).
+  - `raadplegenHaarkleuren`, `raadplegenLanden`, `raadplegenDiersoorten`, `raadplegenDomeinen`: Retrieve the I&R code lists (BMS/I&R ReferentieWS).
 - **Environment Handling**: Built-in support for `acceptance` and `production` environments with automatic endpoint selection.
 - **Type Safety**: Written in TypeScript with full type definitions.
 - **SOAP Integration**: Automates XML request building and response parsing for RVO's SOAP services.
@@ -234,6 +235,7 @@ try {
     selRelatienummerHouder: "RELATIENUMMER_HOUDER",
     selMeldingeenheid: "UBN_NUMBER",
     outputFormat: "json", // returns clean Javascript array structure
+    enrichResponse: true, // adds descriptiveValues, e.g. { dierHaarkleur: "Zwartbont", dierLandcode: "NEDERLAND" }
   })
   console.log("Registered Animals:", listResult.dieren)
 
@@ -261,8 +263,28 @@ Notes for DierenWS:
 - Dates use the I&R format `DD-MM-YYYY` (e.g. `selPeilDatum: "01-01-2026"`).
 - With `outputFormat: "json"`, a blocking error in the `verwerkingsresultaat` is thrown as `RvoVerwerkingsresultaatError`. Warnings stay in `verwerkingsresultaat` of the response.
 - I&R uses a separate ABA account. With ABA, DierenWS calls send the credentials as HTTP Basic auth (Berichtenboek I&R §2.3.2) instead of the WS-Security `UsernameToken` used for EDI-Crop.
+- `enrichResponse: true` (with `outputFormat: "json"`) labels diersoort, geslacht, haarkleur, land code and reden einde codes with the current I&R code lists from ReferentieWS, and maps J/N indicators to booleans. Not every `ind*` field is J/N: `indExportwaardigheid`, for example, holds a code such as `EXP`. Such values stay as RVO sent them, without a descriptive value. The lists are requested in parallel with the first enriched call (about 250 ms extra on acceptance) and cached for the lifetime of the client. If they cannot be loaded, the built-in diersoort and geslacht labels are used, a warning is logged and the lists are not requested again for 5 minutes, so a lasting failure (e.g. no access to ReferentieWS) does not repeat the requests on every call.
 - `raadplegenDierDetails` without `selRelatienummerHouder` (public data only) needs `indNakomelingen: "N"`; an empty value counts as `"J"`, which requires a houder.
 - The I&R acceptance server (`dbrbms-acc.agro.nl`) does not send its intermediate TLS certificate, so Node.js rejects it with `UNABLE_TO_VERIFY_LEAF_SIGNATURE`. Run Node.js with `--use-system-ca` (when the OS trust store can complete the chain, as on Windows) or add the DigiCert intermediate via `NODE_EXTRA_CA_CERTS`. Production sends the full chain.
+
+#### ReferentieWS (I&R code lists)
+
+The code lists that DierenWS refers to ("Raadplegen Haarkleuren", "Raadplegen Landen", ...) can also be retrieved directly:
+
+```typescript
+const { haarkleur } = await client.raadplegenHaarkleuren({ outputFormat: "json" })
+const { land } = await client.raadplegenLanden({ outputFormat: "json" })
+const { diersoorten } = await client.raadplegenDiersoorten({ outputFormat: "json" })
+// Any IRD_ domain from Berichtenboek I&R chapter 10, e.g. the reasons an animal left (reden einde)
+const { domein } = await client.raadplegenDomeinen({
+  selDomeincode: "IRD_CODE_REDEN_EINDE_DIR",
+  outputFormat: "json",
+})
+```
+
+ReferentieWS uses the same account and authentication as DierenWS; no machtiging is needed.
+
+`indStal` in `raadplegenDiersoorten` is not a J/N indicator, although the XSD types it `jaNeeIndicatorType` (which only limits it to one character). It holds a code from domain `IRD_IND_STAL`, as the berichtenboek says, and is returned as RVO sends it: `"1"` stal and stalkenmerken, `"2"` only the gebouwcode (required), `"3"` only the gebouwcode (optional). Get the current labels with `raadplegenDomeinen({ selDomeincode: "IRD_IND_STAL" })`. RVO does not document a separate TVS scope for it: the client requests `RVO-WS.IenR.Raadplegen`, as for DierenWS.
 
 ### ABA Authentication
 
@@ -320,6 +342,12 @@ This project includes example scripts to demonstrate how to connect to RVO servi
 
    ```bash
    npx tsx examples/request-dieren-aba.ts
+   ```
+
+   **ABA Authentication (ReferentieWS - I&R code lists):** uses `IENR_ABA_USERNAME` / `IENR_ABA_PASSWORD`, no machtiging needed.
+
+   ```bash
+   npx tsx examples/request-referentie-aba.ts
    ```
 
    **TVS Authentication (DierenWS - Animal Registrations):**

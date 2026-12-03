@@ -392,3 +392,70 @@ export function buildRaadplegenDierDetailsRequest(
 ): string {
   return buildDierenRequest("raadplegenDierDetails", RAADPLEGEN_DIER_DETAILS_FIELDS, params)
 }
+
+/**
+ * Builds a ReferentieWS (`referentie_v3_0`) SOAP request. Like DierenWS, authentication is
+ * sent as HTTP headers, not in the envelope.
+ *
+ * @param operation The request element name, e.g. `raadplegenLanden`.
+ * @param selDomeincode The domain for `raadplegenDomeinen`; left out when undefined.
+ * @returns The complete SOAP XML string.
+ */
+function buildReferentieRequest(operation: string, selDomeincode?: string): string {
+  // requestID is CHAR 20
+  const requestId = randomUUID().replaceAll("-", "").slice(0, 20)
+  const domeinXml =
+    selDomeincode === undefined
+      ? ""
+      : `\n      <ref:selDomeincode>${escapeXml(selDomeincode)}</ref:selDomeincode>`
+
+  return `<?xml version="1.0" encoding="utf-8"?>
+<soapenv:Envelope xmlns:soapenv="http://schemas.xmlsoap.org/soap/envelope/" xmlns:ref="http://www.ienr.org/schemas/types/referentie_v3_0">
+  <soapenv:Body>
+    <ref:${operation}>
+      <ref:requestID>${requestId}</ref:requestID>${domeinXml}
+    </ref:${operation}>
+  </soapenv:Body>
+</soapenv:Envelope>`
+}
+
+/**
+ * Constructs the SOAP XML string for the `raadplegenHaarkleuren` request (BMS/I&R ReferentieWS).
+ *
+ * @returns The complete SOAP XML string.
+ * @internal
+ */
+export function buildRaadplegenHaarkleurenRequest(): string {
+  return buildReferentieRequest("raadplegenHaarkleuren")
+}
+
+/**
+ * Constructs the SOAP XML string for the `raadplegenLanden` request (BMS/I&R ReferentieWS).
+ *
+ * @returns The complete SOAP XML string.
+ * @internal
+ */
+export function buildRaadplegenLandenRequest(): string {
+  return buildReferentieRequest("raadplegenLanden")
+}
+
+/**
+ * Constructs the SOAP XML string for the `raadplegenDiersoorten` request (BMS/I&R ReferentieWS).
+ *
+ * @returns The complete SOAP XML string.
+ * @internal
+ */
+export function buildRaadplegenDiersoortenRequest(): string {
+  return buildReferentieRequest("raadplegenDiersoorten")
+}
+
+/**
+ * Constructs the SOAP XML string for the `raadplegenDomeinen` request (BMS/I&R ReferentieWS).
+ *
+ * @param selDomeincode The domain to query, e.g. `IRD_IND_GESLACHT`.
+ * @returns The complete SOAP XML string.
+ * @internal
+ */
+export function buildRaadplegenDomeinenRequest(selDomeincode: string): string {
+  return buildReferentieRequest("raadplegenDomeinen", selDomeincode)
+}

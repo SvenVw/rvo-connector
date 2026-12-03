@@ -19,6 +19,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Types: Typed JSON responses (`RaadplegenDierenJsonResponse`, `RaadplegenDierDetailsJsonResponse`); `outputFormat: "json"` returns them directly.
 - `RvoVerwerkingsresultaatError`: thrown for `outputFormat: "json"` when the I&R `verwerkingsresultaat` contains a blocking error (`soortFoutIndicator` F).
 - `RvoSoapFaultError.hint`: explanation of the likely causes for known faults such as `EDI009` (previously part of the message).
+- BMS (I&R): Added the ReferentieWS code lists: `raadplegenHaarkleuren`, `raadplegenLanden`, `raadplegenDiersoorten` and `raadplegenDomeinen(selDomeincode)`, with typed JSON output, builders and `bmsReferentieUrl` / `bmsReferentieAbaUrl` overrides.
+- DierenWS: `enrichResponse` labels diersoort, geslacht, haarkleur, land code and reden einde codes with the current ReferentieWS code lists. They are loaded in parallel with the first enriched call and cached per client; if loading fails, the built-in diersoort and geslacht labels are used, a warning is logged and the lists are not requested again for 5 minutes.
+- DierenWS: `enrichResponse` only maps `ind*` fields to booleans when the value is `J` or `N`. The echoed `indExportwaardigheid` (e.g. `EXP`) no longer gets `descriptiveValues.indExportwaardigheid: null`.
+- Examples: Added `examples/request-referentie-aba.ts`, which saves the ReferentieWS code lists as pretty-printed JSON and raw XML and shows `indStal` (domain `IRD_IND_STAL`, values `1`-`3`) per diersoort.
 - Examples: Added interactive `examples/request-dieren-tvs.ts` and `examples/request-dieren-aba.ts` (uses the `IENR_ABA_USERNAME` / `IENR_ABA_PASSWORD` environment variables).
 
 ### Changed

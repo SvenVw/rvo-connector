@@ -11,13 +11,45 @@ import type {
 /** A plain object node as produced by xml2js. */
 type XmlRecord = Record<string, unknown>
 
-/** Fields whose code can be translated to a label with a codelist. */
-const ANIMAL_CODE_LOOKUPS: Record<string, string> = {
+/**
+ * Code lists used to label DierenWS fields. `Diersoort` and `DierGeslacht` also exist in the
+ * built-in `codelists.json`; the others only come from I&R ReferentieWS.
+ */
+export type IenrCodelistName = "Diersoort" | "DierGeslacht" | "Haarkleur" | "Land" | "RedenEinde"
+
+/** Code lists loaded from I&R ReferentieWS: code -> label, per list. */
+export type IenrCodelists = Partial<Record<IenrCodelistName, ReadonlyMap<string, string>>>
+
+/** Enrichment options of the DierenWS transformers. */
+export interface IenrEnrichOptions extends EnrichOptions {
+  /** Live code lists; codes not found here fall back to the built-in labels. */
+  codelists?: IenrCodelists
+}
+
+/** Fields whose code can be translated to a label with a codelist (types from `dieren_v3_0.xsd`). */
+const ANIMAL_CODE_LOOKUPS: Record<string, IenrCodelistName> = {
   dierSoort: "Diersoort",
   selDierSoort: "Diersoort",
   dierGeslacht: "DierGeslacht",
   moederGeslacht: "DierGeslacht",
   selDierGeslacht: "DierGeslacht",
+  // haarkleurCodeType
+  dierHaarkleur: "Haarkleur",
+  moederHaarkleur: "Haarkleur",
+  // landcodeType and EUlandcodeType
+  dierLandcode: "Land",
+  moederLandcode: "Land",
+  selDierLandcode: "Land",
+  selMoederLandcode: "Land",
+  dierLandcodeAlias: "Land",
+  dierAliasLandcode: "Land",
+  dierTijdelijkLandcode: "Land",
+  dierVervangenLandcode: "Land",
+  dierHerkomstLandcode: "Land",
+  dierOorsprongLandcode: "Land",
+  buitenlandcodePaspoort: "Land",
+  // domain IRD_CODE_REDEN_EINDE_DIR
+  dierRedenEinde: "RedenEinde",
 }
 
 /** J/N fields that do not start with `ind` but are J/N indicators (domain `IRD_IND_JA_NEE`). */
@@ -41,7 +73,7 @@ const DETAIL_LIST_FIELDS = [
  * @param value The value to check.
  * @returns True if the value is a non-null, non-array object.
  */
-function isRecord(value: unknown): value is XmlRecord {
+export function isRecord(value: unknown): value is XmlRecord {
   return typeof value === "object" && value !== null && !Array.isArray(value)
 }
 
@@ -85,7 +117,7 @@ export function ensureArray<T>(value: T | T[] | undefined | null): T[] {
  * @param value The xml2js node.
  * @returns The cleaned value.
  */
-function cleanObject(value: unknown): unknown {
+export function cleanObject(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(cleanObject)
   if (!isRecord(value)) return value
 
@@ -109,26 +141,31 @@ function cleanObject(value: unknown): unknown {
  * booleans for J/N indicator fields.
  *
  * @param value The cleaned value.
+ * @param codelists Live code lists; codes not found there use the built-in labels.
  * @returns The enriched value.
  */
-function enrichAnimal(value: unknown): unknown {
-  if (Array.isArray(value)) return value.map(enrichAnimal)
+function enrichAnimal(value: unknown, codelists: IenrCodelists = {}): unknown {
+  if (Array.isArray(value)) return value.map((item) => enrichAnimal(item, codelists))
   if (!isRecord(value)) return value
 
   const enriched: XmlRecord = {}
   const descriptiveValues: IenrDescriptiveValues = {}
 
   for (const [key, child] of Object.entries(value)) {
-    const enrichedChild = enrichAnimal(child)
+    const enrichedChild = enrichAnimal(child, codelists)
     enriched[key] = enrichedChild
 
     if (typeof enrichedChild !== "string") continue
 
     const lookupList = ANIMAL_CODE_LOOKUPS[key]
-    const label = lookupList ? getLabel(lookupList, enrichedChild) : undefined
+    const label = lookupList
+      ? (codelists[lookupList]?.get(enrichedChild) ?? getLabel(lookupList, enrichedChild))
+      : undefined
     if (label) {
       descriptiveValues[key] = label
-    } else if (isJaNeeField(key)) {
+    } else if (isJaNeeField(key) && (enrichedChild === "J" || enrichedChild === "N")) {
+      // Not every `ind*` field is J/N: e.g. `indExportwaardigheid` holds an IRD_TYPE_MELDING
+      // code (EXP, AAN, ...). Other values stay as RVO sent them, without a descriptive value.
       descriptiveValues[key] = mapIndicator(enrichedChild)
     }
   }
@@ -147,7 +184,7 @@ function enrichAnimal(value: unknown): unknown {
  * @param responseName The name of the response element.
  * @returns The response element, or undefined if absent.
  */
-function findResponse(response: unknown, responseName: string): XmlRecord | undefined {
+export function findResponse(response: unknown, responseName: string): XmlRecord | undefined {
   const body =
     isRecord(response) && isRecord(response.Envelope) ? response.Envelope.Body : undefined
   const root = isRecord(body) ? body[responseName] : undefined
@@ -193,13 +230,13 @@ function normaliseDetailLists(record: XmlRecord): void {
  * Transforms a parsed `raadplegenDierenResponse` (BMS/I&R DierenWS) into clean JSON.
  *
  * @param response The parsed xml2js result of the SOAP response.
- * @param options Enrichment options.
+ * @param options Enrichment options and the live code lists.
  * @returns The cleaned response with `dieren` always as an array.
  * @throws RvoVerwerkingsresultaatError if RVO reports a blocking error.
  */
 export function transformRaadplegenDieren(
   response: unknown,
-  options: EnrichOptions = {},
+  options: IenrEnrichOptions = {},
 ): RaadplegenDierenJsonResponse {
   const root = findResponse(response, "raadplegenDierenResponse")
   if (!root) return { dieren: [] }
@@ -215,7 +252,7 @@ export function transformRaadplegenDieren(
   }
   cleaned.dieren = dieren
 
-  const result = options.enrichResponse ? enrichAnimal(cleaned) : cleaned
+  const result = options.enrichResponse ? enrichAnimal(cleaned, options.codelists) : cleaned
   return result as RaadplegenDierenJsonResponse
 }
 
@@ -223,13 +260,13 @@ export function transformRaadplegenDieren(
  * Transforms a parsed `raadplegenDierDetailsResponse` (BMS/I&R DierenWS) into clean JSON.
  *
  * @param response The parsed xml2js result of the SOAP response.
- * @param options Enrichment options.
+ * @param options Enrichment options and the live code lists.
  * @returns The cleaned response with all detail lists (and `overigeDieren`) as arrays.
  * @throws RvoVerwerkingsresultaatError if RVO reports a blocking error.
  */
 export function transformRaadplegenDierDetails(
   response: unknown,
-  options: EnrichOptions = {},
+  options: IenrEnrichOptions = {},
 ): RaadplegenDierDetailsJsonResponse {
   const root = findResponse(response, "raadplegenDierDetailsResponse")
   if (!root) {
@@ -248,6 +285,6 @@ export function transformRaadplegenDierDetails(
   }
   cleaned.overigeDieren = overigeDieren
 
-  const result = options.enrichResponse ? enrichAnimal(cleaned) : cleaned
+  const result = options.enrichResponse ? enrichAnimal(cleaned, options.codelists) : cleaned
   return result as RaadplegenDierDetailsJsonResponse
 }

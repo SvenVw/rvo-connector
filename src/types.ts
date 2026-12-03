@@ -95,6 +95,16 @@ export interface RvoClientConfig {
    * If omitted, the default URL for the selected environment is used.
    */
   bmsDierenAbaUrl?: string
+  /**
+   * Optional override for the BMS ReferentieWS webservice URL (TVS mode).
+   * If omitted, the default URL for the selected environment is used.
+   */
+  bmsReferentieUrl?: string
+  /**
+   * Optional override for the BMS ReferentieWS webservice URL (ABA mode).
+   * If omitted, the default URL for the selected environment is used.
+   */
+  bmsReferentieAbaUrl?: string
 
   /**
    * Timeout in milliseconds for API requests (e.g., SOAP calls).
@@ -743,7 +753,13 @@ export interface RaadplegenDierenOptions {
   outputFormat?: "xml" | "json"
   /**
    * If true (only with `outputFormat: 'json'`), adds a `descriptiveValues` object with labels
-   * for diersoort and geslacht codes, and booleans for J/N indicators.
+   * for diersoort, geslacht, haarkleur, land code and reden einde codes, and booleans for J/N
+   * indicators.
+   *
+   * The labels come from the current I&R ReferentieWS code lists, requested in parallel with
+   * the main request and cached for the lifetime of the client. If they cannot be loaded, the
+   * built-in diersoort and geslacht labels are used and a warning is logged; the next attempt
+   * follows after 5 minutes. `ind*` fields only get a boolean when the value is `J` or `N`.
    * @default false
    */
   enrichResponse?: boolean
@@ -807,7 +823,13 @@ export interface RaadplegenDierDetailsOptions {
   outputFormat?: "xml" | "json"
   /**
    * If true (only with `outputFormat: 'json'`), adds a `descriptiveValues` object with labels
-   * for diersoort and geslacht codes, and booleans for J/N indicators.
+   * for diersoort, geslacht, haarkleur, land code and reden einde codes, and booleans for J/N
+   * indicators.
+   *
+   * The labels come from the current I&R ReferentieWS code lists, requested in parallel with
+   * the main request and cached for the lifetime of the client. If they cannot be loaded, the
+   * built-in diersoort and geslacht labels are used and a warning is logged; the next attempt
+   * follows after 5 minutes. `ind*` fields only get a boolean when the value is `J` or `N`.
    * @default false
    */
   enrichResponse?: boolean
@@ -1072,3 +1094,123 @@ export type RaadplegenDierDetailsResponse =
   | string
   | IenrXmlResponse
   | RaadplegenDierDetailsJsonResponse
+
+// --- BMS / I&R ReferentieWS ---
+
+/**
+ * Output options of the ReferentieWS services (BMS/I&R ReferentieWS, "Raadplegen <referentietabel>").
+ */
+export interface IenrReferentieOptions {
+  /**
+   * Output format for the response.
+   * - `'xml'`: Returns the raw SOAP XML response as a string.
+   * - `'json'`: Returns the cleaned JSON response, with the list always as an array.
+   * - omitted: Returns the parsed xml2js object.
+   */
+  outputFormat?: "xml" | "json"
+}
+
+/** Options for the `raadplegenDomeinen` SOAP service (BMS/I&R ReferentieWS, "Raadplegen Domeinen"). */
+export interface RaadplegenDomeinenOptions extends IenrReferentieOptions {
+  /**
+   * The domain to query, e.g. `"IRD_IND_GESLACHT"` or `"IRD_CODE_REDEN_EINDE_DIR"`.
+   * See Berichtenboek I&R 3.0.7, chapter 10, for the list of `IRD_` domains.
+   */
+  selDomeincode: string
+}
+
+/** A haarkleur (coat colour) code (`haarkleurenType` in `referentie_v3_0.xsd`). Dates are `DD-MM-YYYY`. */
+export interface IenrHaarkleur extends IenrRecord {
+  code?: IenrValue
+  omschrijving?: IenrValue
+  /** Diersoort the colour applies to, e.g. `"1"` (rund) or `"7"` (paardachtigen). */
+  dierSoort?: IenrValue
+  datumIngang?: IenrValue
+  datumEinde?: IenrValue
+}
+
+/** A land (`landenType` in `referentie_v3_0.xsd`). Dates are `DD-MM-YYYY`. */
+export interface IenrLand extends IenrRecord {
+  code?: IenrValue
+  naam?: IenrValue
+  /** Land code this code is an alias of, e.g. `"EL"` for `"GR"`. */
+  aliasVoorLandcode?: IenrValue
+  datumIngang?: IenrValue
+  datumEinde?: IenrValue
+}
+
+/** A productiedoel registrable for a diersoort. Dates are `DD-MM-YYYY`. */
+export interface IenrDiersoortProductiedoel extends IenrRecord {
+  productiedoel?: IenrValue
+  typeBedrijfsVestiging?: IenrValue
+  datumIngang?: IenrValue
+  datumEinde?: IenrValue
+}
+
+/** A diersoort (`diersoortenType` in `referentie_v3_0.xsd`). Dates are `DD-MM-YYYY`. */
+export interface IenrDiersoort extends IenrRecord {
+  code?: IenrValue
+  naam?: IenrValue
+  codeMerknummersysteem?: IenrValue
+  codeGroepsdiersoort?: IenrValue
+  codeGroepsdiersoortLocatiebeheer?: IenrValue
+  /** `"J"` if the diersoort is meldbaar. */
+  indMelding?: IenrValue
+  indProductiedoelMeervoudig?: IenrValue
+  indGegevenslevering?: IenrValue
+  indBeheerder?: IenrValue
+  /**
+   * How stallen are registered for this diersoort: a code from domain `IRD_IND_STAL`, not J/N
+   * (the XSD types it `jaNeeIndicatorType`, which only limits it to one character).
+   * Values returned by RVO: `"1"` stal and stalkenmerken, `"2"` only the gebouwcode (required),
+   * `"3"` only the gebouwcode (optional). Use `raadplegenDomeinen({ selDomeincode: "IRD_IND_STAL" })`
+   * for the current labels.
+   */
+  indStal?: IenrValue
+  datumIngang?: IenrValue
+  datumEinde?: IenrValue
+  diersoortProductiedoel: IenrDiersoortProductiedoel[]
+  /** Meldbare child diersoorten of this (parent) diersoort. */
+  childDiersoortenMeldbaar: (IenrRecord & { diersoort?: IenrValue })[]
+}
+
+/** A code of a domain (`domeinType` in `referentie_v3_0.xsd`). Dates are `DD-MM-YYYY`. */
+export interface IenrDomein extends IenrRecord {
+  code?: IenrValue
+  omschrijving?: IenrValue
+  datumIngang?: IenrValue
+  datumEinde?: IenrValue
+  dierSoort?: IenrValue
+  aliasVoorLandcode?: IenrValue
+}
+
+/** Cleaned JSON response of `raadplegenHaarkleuren` (`outputFormat: 'json'`). */
+export interface RaadplegenHaarkleurenJsonResponse extends IenrRecord {
+  requestID?: IenrValue
+  haarkleur: IenrHaarkleur[]
+}
+
+/** Cleaned JSON response of `raadplegenLanden` (`outputFormat: 'json'`). */
+export interface RaadplegenLandenJsonResponse extends IenrRecord {
+  requestID?: IenrValue
+  land: IenrLand[]
+}
+
+/** Cleaned JSON response of `raadplegenDiersoorten` (`outputFormat: 'json'`). */
+export interface RaadplegenDiersoortenJsonResponse extends IenrRecord {
+  requestID?: IenrValue
+  diersoorten: IenrDiersoort[]
+}
+
+/** Cleaned JSON response of `raadplegenDomeinen` (`outputFormat: 'json'`). */
+export interface RaadplegenDomeinenJsonResponse extends IenrRecord {
+  requestID?: IenrValue
+  selDomeincode?: IenrValue
+  domein: IenrDomein[]
+}
+
+/**
+ * Response of a ReferentieWS service: the raw XML string (`'xml'`), the parsed xml2js object
+ * (no `outputFormat`) or the cleaned JSON (`'json'`).
+ */
+export type IenrReferentieResponse<TJson> = string | IenrXmlResponse | TJson

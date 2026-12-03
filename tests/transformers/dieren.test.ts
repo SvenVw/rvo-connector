@@ -103,6 +103,74 @@ describe("transformRaadplegenDieren", () => {
     expect(descriptiveValues).not.toHaveProperty("naam")
   })
 
+  it("should not map ind* fields that are not J/N, such as the echoed indExportwaardigheid", () => {
+    const result = transformRaadplegenDieren(
+      envelope("raadplegenDierenResponse", {
+        indExportwaardigheid: { _: "EXP" },
+        dieren: { dierLevensnummer: { _: "1" } },
+      }),
+      { enrichResponse: true },
+    )
+
+    expect(result.indExportwaardigheid).toBe("EXP")
+    expect(result.descriptiveValues).toBeUndefined()
+  })
+
+  it("should prefer the live code lists and fall back to the built-in labels", () => {
+    const result = transformRaadplegenDieren(
+      envelope("raadplegenDierenResponse", {
+        dieren: {
+          dierSoort: { _: "1" },
+          dierGeslacht: { _: "V" },
+          dierHaarkleur: { _: "ZB" },
+          dierLandcode: { _: "NL" },
+          moederLandcode: { _: "XX" },
+        },
+      }),
+      {
+        enrichResponse: true,
+        codelists: {
+          Diersoort: new Map([["1", "Rund (live)"]]),
+          Haarkleur: new Map([["ZB", "Zwartbont"]]),
+          Land: new Map([["NL", "NEDERLAND"]]),
+        },
+      },
+    )
+
+    expect(result.dieren[0].descriptiveValues).toEqual({
+      dierSoort: "Rund (live)",
+      dierGeslacht: "Vrouwelijk",
+      dierHaarkleur: "Zwartbont",
+      dierLandcode: "NEDERLAND",
+    })
+  })
+
+  it("should label reden einde, haarkleur and land codes in the details response", () => {
+    const result = transformRaadplegenDierDetails(
+      envelope("raadplegenDierDetailsResponse", {
+        dierDetails: {
+          dierRedenEinde: { _: "SL" },
+          moederHaarkleur: { _: "RB" },
+          dierHerkomstLandcode: { _: "DE" },
+        },
+      }),
+      {
+        enrichResponse: true,
+        codelists: {
+          RedenEinde: new Map([["SL", "Slacht"]]),
+          Haarkleur: new Map([["RB", "Roodbont"]]),
+          Land: new Map([["DE", "DUITSLAND"]]),
+        },
+      },
+    )
+
+    expect(result.dierDetails?.descriptiveValues).toEqual({
+      dierRedenEinde: "Slacht",
+      moederHaarkleur: "Roodbont",
+      dierHerkomstLandcode: "DUITSLAND",
+    })
+  })
+
   it("should convert xsi:nil elements to null", () => {
     const result = transformRaadplegenDieren(
       envelope("raadplegenDierenResponse", {
