@@ -110,7 +110,9 @@ Focus on testing logic that _does not_ require a network connection.
 
 Use `vitest` to mock the `fetch` function.
 
-- Verify that your client sends the correct headers (`Content-Type`, and `Authorization: Bearer` for TVS). With ABA, the credentials are in a WS-Security `UsernameToken` in the SOAP envelope, not in an HTTP header.
+- Verify that your client sends the correct headers (`Content-Type`, and `Authorization: Bearer` for TVS). With ABA, where the credentials go depends on the service:
+  - EDI-Crop: in a WS-Security `UsernameToken` in the SOAP envelope, not in an HTTP header.
+  - I&R (DierenWS): as HTTP Basic auth (`Authorization: Basic`), with no credentials in the envelope (Berichtenboek I&R 3.0.7, §2.3.2).
 - Verify that the body contains the expected XML structure.
 - Mock the server response to ensure your client handles success/error states correctly.
 
