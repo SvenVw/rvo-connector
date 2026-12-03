@@ -8,7 +8,7 @@ To help you get started and understand our development process, here are some gu
 
 ### Prerequisites
 
-- **Node.js**: Version 18 or higher.
+- **Node.js**: Version 24 or higher.
 - **pnpm**: This project uses [pnpm](https://pnpm.io/) for package management.
 
 ### Installation
@@ -34,7 +34,7 @@ This project uses a modern toolchain to ensure code quality and performance.
 
 - **Build**: `pnpm build` (Uses `tsdown` to bundle the library).
 - **Develop**: `pnpm dev` (Watch mode for continuous rebuilding).
-- **Type Check**: `pnpm typecheck` (Runs `tsc` to verify types without emitting files).
+- **Type Check**: `pnpm typecheck` (Runs the TypeScript 7 `tsc` to verify types without emitting files).
 - **Lint**: `pnpm lint` (Uses `oxlint`).
 - **Format**: `pnpm format` (Uses `oxfmt`).
 - **Test**: `pnpm test` (Uses `vitest`).
@@ -68,7 +68,7 @@ This package aims to be **fully typed**.
 - **Strive for strong typing:** Aim to avoid `any` wherever possible.
 - **Acceptable `any` usage:**
   - **Dynamic/complex XML structures:** When parsing XML with `xml2js` (or similar libraries) into TypeScript objects, some intermediate structures or highly nested, variable parts might be challenging to fully type strictly. In such cases, a carefully scoped `any` might be used, but always with a comment explaining why and what is expected.
-  - **Error handling:** For `catch (error: any)` blocks, if the exact type of error cannot be narrowed down or is highly varied across different external APIs, using `any` might be acceptable.
+  - **Error handling:** Type caught errors as `unknown` and narrow them (e.g. `error instanceof Error`) before reading properties.
 - Use interfaces/types for all SOAP request and response structures.
 - Ensure all public methods have explicit return types.
 
@@ -110,7 +110,7 @@ Focus on testing logic that _does not_ require a network connection.
 
 Use `vitest` to mock the `fetch` function.
 
-- Verify that your client sends the correct headers (Auth, SOAPAction).
+- Verify that your client sends the correct headers (`Content-Type`, and `Authorization: Bearer` for TVS). With ABA, the credentials are in a WS-Security `UsernameToken` in the SOAP envelope, not in an HTTP header.
 - Verify that the body contains the expected XML structure.
 - Mock the server response to ensure your client handles success/error states correctly.
 
