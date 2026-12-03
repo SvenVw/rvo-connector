@@ -102,5 +102,18 @@ try {
   }
 } catch (error) {
   console.error("\nAn error occurred:", error)
+  // The I&R acceptance server does not send its intermediate certificate
+  const cause = error instanceof Error ? error.cause : undefined
+  if (
+    cause instanceof Error &&
+    "code" in cause &&
+    cause.code === "UNABLE_TO_VERIFY_LEAF_SIGNATURE"
+  ) {
+    console.error(
+      "\nTip: the I&R acceptance server does not send its intermediate TLS certificate. " +
+        "Run Node.js with --use-system-ca, before the script name: " +
+        "npx tsx --use-system-ca examples/request-referentie-aba.ts",
+    )
+  }
   process.exitCode = 1
 }

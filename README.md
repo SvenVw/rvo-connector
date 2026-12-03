@@ -265,7 +265,7 @@ Notes for DierenWS:
 - I&R uses a separate ABA account. With ABA, DierenWS calls send the credentials as HTTP Basic auth (Berichtenboek I&R §2.3.2) instead of the WS-Security `UsernameToken` used for EDI-Crop.
 - `enrichResponse: true` (with `outputFormat: "json"`) labels diersoort, geslacht, haarkleur, land code and reden einde codes with the current I&R code lists from ReferentieWS, and maps J/N indicators to booleans. Not every `ind*` field is J/N: `indExportwaardigheid`, for example, holds a code such as `EXP`. Such values stay as RVO sent them, without a descriptive value. The lists are requested in parallel with the first enriched call (about 250 ms extra on acceptance) and cached for the lifetime of the client. If they cannot be loaded, the built-in diersoort and geslacht labels are used, a warning is logged and the lists are not requested again for 5 minutes, so a lasting failure (e.g. no access to ReferentieWS) does not repeat the requests on every call.
 - `raadplegenDierDetails` without `selRelatienummerHouder` (public data only) needs `indNakomelingen: "N"`; an empty value counts as `"J"`, which requires a houder.
-- The I&R acceptance server (`dbrbms-acc.agro.nl`) does not send its intermediate TLS certificate, so Node.js rejects it with `UNABLE_TO_VERIFY_LEAF_SIGNATURE`. Run Node.js with `--use-system-ca` (when the OS trust store can complete the chain, as on Windows) or add the DigiCert intermediate via `NODE_EXTRA_CA_CERTS`. Production sends the full chain.
+- The I&R acceptance server (`dbrbms-acc.agro.nl`) does not send its intermediate TLS certificate, so Node.js rejects it with `UNABLE_TO_VERIFY_LEAF_SIGNATURE`. Run Node.js with `--use-system-ca` (when the OS trust store can complete the chain, as on Windows) or add the DigiCert intermediate via `NODE_EXTRA_CA_CERTS`. With tsx, put the flag before the script name, e.g. `npx tsx --use-system-ca examples/request-dieren-aba.ts`; after the script name it goes to the script, not to Node.js. Production sends the full chain.
 
 #### ReferentieWS (I&R code lists)
 
@@ -341,22 +341,22 @@ This project includes example scripts to demonstrate how to connect to RVO servi
    **ABA Authentication (DierenWS - Animal Registrations):** uses `IENR_ABA_USERNAME` / `IENR_ABA_PASSWORD`.
 
    ```bash
-   npx tsx examples/request-dieren-aba.ts
+   npx tsx --use-system-ca examples/request-dieren-aba.ts
    ```
 
    **ABA Authentication (ReferentieWS - I&R code lists):** uses `IENR_ABA_USERNAME` / `IENR_ABA_PASSWORD`, no machtiging needed.
 
    ```bash
-   npx tsx examples/request-referentie-aba.ts
+   npx tsx --use-system-ca examples/request-referentie-aba.ts
    ```
 
    **TVS Authentication (DierenWS - Animal Registrations):**
 
    ```bash
-   npx tsx examples/request-dieren-tvs.ts
+   npx tsx --use-system-ca examples/request-dieren-tvs.ts
    ```
 
-   _Note: These scripts save the service response (JSON or raw XML) to the gitignored `temp/` directory._
+   _Note: `--use-system-ca` is only needed for the I&R acceptance server (see the DierenWS notes above). These scripts save the service response (JSON or raw XML) to the gitignored `temp/` directory._
 
 ## Configuration Options
 

@@ -19,7 +19,7 @@ pnpm vitest run -t "should clean xml2js"            # single test by name
 pnpm lint             # oxlint --type-aware  (lint:fix to autofix)
 pnpm format           # oxfmt (no semicolons, spaces)
 npx tsx examples/request-dieren-tvs.ts              # example scripts; need a real .env, whitelisted IP and RVO access
-NODE_OPTIONS=--use-system-ca npx tsx examples/request-dieren-aba.ts   # I&R acceptance, see below
+npx tsx --use-system-ca examples/request-dieren-aba.ts   # I&R acceptance, see below
 ```
 
 `tests/index.test.ts` throws in `beforeAll` unless `ABA_USERNAME`, `ABA_PASSWORD`, `CLIENT_ID`, `CLIENT_NAME`, `REDIRECT_URI` and `PKIO_PRIVATE_KEY` are set (via `.env`, loaded with `dotenv/config`). `fetch` and `jsonwebtoken` are mocked, so dummy values work, as in CI. CI runs typecheck, lint (`--deny-warnings`, so any warning fails the build), test and build, then SonarCloud.
@@ -28,7 +28,7 @@ Type-aware linting runs on tsrs (a Rust port of TypeScript 7.1, still a beta, pi
 
 `pnpm typecheck` only covers `src/` (`tsconfig.json` includes `src`); tests run through vitest without type checking and examples are not checked at all. Check examples and tests with a separate tsconfig when you change public types.
 
-I&R (DierenWS) uses its own ABA account: `IENR_ABA_USERNAME` / `IENR_ABA_PASSWORD` in `.env` (used by `examples/request-dieren-aba.ts`). The I&R acceptance server (`dbrbms-acc.agro.nl`) does not send its intermediate TLS certificate, so Node.js fails with `UNABLE_TO_VERIFY_LEAF_SIGNATURE` unless it runs with `--use-system-ca` (works on Windows) or `NODE_EXTRA_CA_CERTS`. Never work around it with `NODE_TLS_REJECT_UNAUTHORIZED=0`. Production sends the full chain.
+I&R (DierenWS) uses its own ABA account: `IENR_ABA_USERNAME` / `IENR_ABA_PASSWORD` in `.env` (used by `examples/request-dieren-aba.ts`). The I&R acceptance server (`dbrbms-acc.agro.nl`) does not send its intermediate TLS certificate, so Node.js fails with `UNABLE_TO_VERIFY_LEAF_SIGNATURE` unless it runs with `--use-system-ca` (works on Windows) or `NODE_EXTRA_CA_CERTS`. With tsx the flag must come before the script name (after it, it is passed to the script); `npx tsx --use-system-ca ...` works in bash and PowerShell, `NODE_OPTIONS=... npx tsx` only in bash. The I&R examples print this tip when they hit the error. Never work around it with `NODE_TLS_REJECT_UNAUTHORIZED=0`. Production sends the full chain.
 
 ## Architecture
 
