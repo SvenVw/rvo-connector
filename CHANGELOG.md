@@ -5,6 +5,13 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.4.1] - UNRELEASED
+
+### Fixed
+
+- GLB: The field quality indicators (`QualityIndicatorType`) in the GeoJSON output of `opvragenRegelingspercelenGLB` are now processed like those of the other services: xml2js text nodes are flattened, the GML geometry becomes a GeoJSON `geometry`, and `enrichResponse` adds labels. They were returned unprocessed before.
+- Types: The GLB types now match the property names RVO returns: `GLBFieldid`, `Fielddesignator`, `QualityIndicatorType`, `GLBTask.TaskID`, `GLBOperation.OperationID` and `GLBOperation.TreatmentZone`, `GLBTreatmentzone.TreatmentZoneID`, `TreatmentZoneIDVersion` and `geometry` (was `Border`). Numeric fields are typed `string | number`, like `MestFieldProperties`, and `Voorteelt` / `Nateelt` can be a single object (new `GLBVoorteelt` and `GLBNateelt` interfaces). Code that used the old names did not compile against the actual output: those properties were always `undefined`.
+
 ## [2.4.0] - 2026-10-08
 
 ### Added

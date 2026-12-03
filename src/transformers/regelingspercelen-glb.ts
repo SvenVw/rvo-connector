@@ -86,7 +86,7 @@ function extractProperties(glbField: any, options: EnrichOptions): Record<string
     glbField,
     options,
     (key, value) => {
-      if (key === "QualityIndicator") {
+      if (key === "QualityIndicatorType") {
         return processQualityIndicatorType(value, options, "GLBFieldQICause")
       }
       if (key === "Voorteelt" || key === "Nateelt") {
