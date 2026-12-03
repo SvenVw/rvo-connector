@@ -225,7 +225,7 @@ export class RvoClient {
    *
    * @param token The access token string.
    */
-  public setAccessToken(token: string) {
+  public setAccessToken(token: string): void {
     this.accessToken = token
   }
 
