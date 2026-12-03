@@ -448,7 +448,7 @@ export interface RegelingspercelenGLBOptions {
  */
 export interface GLBFieldProperties {
   /** Unique identification of the parcel (e.g., AGRONL...). */
-  GLBFieldId: string
+  GLBFieldid: string
   /** Version number of the GLB field. */
   GLBFieldVersion: string
   /** Start date of the field's validity (YYYY-MM-DDTHH:mm:ss). */
@@ -456,15 +456,15 @@ export interface GLBFieldProperties {
   /** End date of the field's validity (YYYY-MM-DDTHH:mm:ss). */
   EndDate?: string
   /** User-assigned name/designator for the field. */
-  FieldDesignator?: string
+  Fielddesignator?: string
   /** Calculated area in hectares (4 decimals). */
-  CalculatedArea?: number
+  CalculatedArea?: string | number
   /** Proposed area in hectares. */
-  VoorgesteldeOppervlakte?: number
+  VoorgesteldeOppervlakte?: string | number
   /** Declared area in hectares. */
-  OpgegevenOppervlakte?: number
+  OpgegevenOppervlakte?: string | number
   /** Theoretical maximum subsidizable area. */
-  SubsOppervlakteMax?: number
+  SubsOppervlakteMax?: string | number
   /** ECO region/area code. */
   RegioGebiedsEcoCode?: string
   /** Ground cover code. Codelist: CL263. */
@@ -504,13 +504,13 @@ export interface GLBFieldProperties {
   /** Soil type code. */
   Grondsoort?: string
   /** Number of suggested trees. */
-  BomenVoorgesteld?: number
+  BomenVoorgesteld?: string | number
   /** Number of trees for ECO scheme. */
-  BomenOpgegevenEco?: number
+  BomenOpgegevenEco?: string | number
   /** Number of trees for NPG scheme. */
-  BomenOpgegevenNpg?: number
+  BomenOpgegevenNpg?: string | number
   /** Quantity of seed/planting material (kg/ha). */
-  ZaaipootgoedHoeveelheid?: number
+  ZaaipootgoedHoeveelheid?: string | number
   /** Indicator for Broad Weather Insurance (BWV). */
   BredeWeersverzekering?: "J" | "N"
   /** Name/Code of the insurer. */
@@ -518,7 +518,7 @@ export interface GLBFieldProperties {
   /** Indicator for buffer strips. */
   IndBufferstrook?: "J" | "N"
   /** Surface area of buffer strips. */
-  BufferstrookOppervlakte?: number
+  BufferstrookOppervlakte?: string | number
   /** Indicator for previous crop (voorteelt). */
   IndVoorteelt?: "J" | "N"
   /** Indicator for catch crop (nateelt). */
@@ -526,31 +526,50 @@ export interface GLBFieldProperties {
   /** Crop protection used for main crop. */
   GewasbeschermingHoofdteelt?: string
   /** Previous crop (Voorteelt) details. */
-  Voorteelt?: Array<{
-    Grondbedekking: string
-    Oppervlakte: number
-    GewasbeschermingVoorteelt?: string
-    descriptiveValues?: Record<string, any> | null
-  }>
+  Voorteelt?: GLBVoorteelt[] | GLBVoorteelt
   /** Catch crop (Nateelt) details. */
-  Nateelt?: Array<{
-    Grondbedekking: string
-    Oppervlakte: number
-    Inzaaidatum?: string
-    descriptiveValues?: Record<string, any> | null
-  }>
+  Nateelt?: GLBNateelt[] | GLBNateelt
   /** Quality indicators for this field. */
-  QualityIndicator?: QualityIndicator[] | QualityIndicator
+  QualityIndicatorType?: QualityIndicator[] | QualityIndicator
   /** Tasks/Operations performed on this field. */
   Task?: GLBTask[] | GLBTask
   /** Descriptive labels for codes and indicators. Only present if `enrichResponse` is true. */
   descriptiveValues?: Record<string, any> | null
 }
+
+/**
+ * Previous crop (Voorteelt) of a GLB field.
+ */
+export interface GLBVoorteelt {
+  /** Crop type code. Codelist: CL263. */
+  Grondbedekking: string
+  /** Area in hectares. */
+  Oppervlakte: string | number
+  /** Crop protection used for the previous crop. */
+  GewasbeschermingVoorteelt?: string
+  /** Descriptive labels for codes and indicators. Only present if `enrichResponse` is true. */
+  descriptiveValues?: Record<string, any> | null
+}
+
+/**
+ * Catch crop (Nateelt) of a GLB field.
+ */
+export interface GLBNateelt {
+  /** Crop type code. Codelist: CL263. */
+  Grondbedekking: string
+  /** Area in hectares. */
+  Oppervlakte: string | number
+  /** Sowing date code. */
+  Inzaaidatum?: string
+  /** Descriptive labels for codes and indicators. Only present if `enrichResponse` is true. */
+  descriptiveValues?: Record<string, any> | null
+}
+
 /**
  * Task performed on a GLB field.
  */
 export interface GLBTask {
-  Taskid: string
+  TaskID: string
   Operation: GLBOperation[] | GLBOperation
   /** Descriptive labels for codes and indicators. Only present if `enrichResponse` is true. */
   descriptiveValues?: Record<string, any> | null
@@ -560,8 +579,8 @@ export interface GLBTask {
  * Operation within a GLB task.
  */
 export interface GLBOperation {
-  OperationId: string
-  Treatmentzone: GLBTreatmentzone[] | GLBTreatmentzone
+  OperationID: string
+  TreatmentZone: GLBTreatmentzone[] | GLBTreatmentzone
   /** Descriptive labels for codes and indicators. Only present if `enrichResponse` is true. */
   descriptiveValues?: Record<string, any> | null
 }
@@ -570,15 +589,16 @@ export interface GLBOperation {
  * Treatment zone for a GLB operation.
  */
 export interface GLBTreatmentzone {
-  TreatmentzoneId: string
-  TreatmentzoneIdVersion: string
+  TreatmentZoneID: string
+  TreatmentZoneIDVersion: string
   ActivityCode: string
   DatumStart?: string
   DatumGerealiseerd?: string
   BeginDate: string
   EndDate?: string
-  Area: number
-  Border?: Geometry
+  Area: string | number
+  /** GeoJSON geometry of the treatment zone. Transformed from the GML `Border`. */
+  geometry?: Geometry
   DeviationReason?: string
   ActivityCause?: string
   QualityIndicator?: QualityIndicator[] | QualityIndicator
