@@ -31,8 +31,9 @@ describe("transformRegelingspercelenGLBToGeoJSON", () => {
               },
             },
           },
-          QualityIndicator: {
-            IndicatorCode: "KI001",
+          QualityIndicatorType: {
+            IndicatorCode: { _: "KI001", $: { listID: "CL413" } },
+            SeverityCode: { _: "WAARSCHUWING", $: { listID: "CL415" } },
             GLBFieldQICause: "A",
           },
           Voorteelt: {
@@ -48,11 +49,11 @@ describe("transformRegelingspercelenGLBToGeoJSON", () => {
             },
           ],
           Task: {
-            Taskid: "TASK1",
+            TaskID: "TASK1",
             Operation: {
-              OperationId: "OP1",
+              OperationID: "OP1",
               TreatmentZone: {
-                TreatmentZoneId: "TZ1",
+                TreatmentZoneID: "TZ1",
                 ActivityCode: "ACT1",
                 QualityIndicator: {
                   IndicatorCode: "KI001",
@@ -87,9 +88,12 @@ describe("transformRegelingspercelenGLBToGeoJSON", () => {
     expect(feature.properties.Nateelt).toHaveLength(1)
     expect(feature.properties.Nateelt[0].Grondbedekking).toBe("236")
 
-    // Check QualityIndicator
-    expect(feature.properties.QualityIndicator).toBeDefined()
-    expect(feature.properties.QualityIndicator.IndicatorCode).toBe("KI001")
+    // Check QualityIndicatorType: xml2js text nodes are flattened
+    expect(feature.properties.QualityIndicatorType).toEqual({
+      IndicatorCode: "KI001",
+      SeverityCode: "WAARSCHUWING",
+      GLBFieldQICause: "A",
+    })
 
     // Check Task/Operation/TreatmentZone nesting
     expect(feature.properties.Task).toBeDefined()
@@ -100,7 +104,9 @@ describe("transformRegelingspercelenGLBToGeoJSON", () => {
     const op = Array.isArray(task.Operation) ? task.Operation[0] : task.Operation
 
     const tz = Array.isArray(op.TreatmentZone) ? op.TreatmentZone[0] : op.TreatmentZone
-    expect(tz.TreatmentZoneId).toBe("TZ1")
+    expect(task.TaskID).toBe("TASK1")
+    expect(op.OperationID).toBe("OP1")
+    expect(tz.TreatmentZoneID).toBe("TZ1")
     expect(tz.QualityIndicator).toBeDefined()
     expect(tz.QualityIndicator.IndicatorCode).toBe("KI001")
     expect(tz.geometry).toBeDefined()
@@ -186,17 +192,17 @@ describe("transformRegelingspercelenGLBToGeoJSON", () => {
             },
             Task: [
               {
-                Taskid: "T1",
+                TaskID: "T1",
                 Operation: [
                   {
-                    OperationId: "O1",
+                    OperationID: "O1",
                     TreatmentZone: [
                       {
-                        TreatmentZoneId: "TZ1",
+                        TreatmentZoneID: "TZ1",
                         Border: { exterior: { LinearRing: { posList: "0 0 1 0 0 0" } } },
                       },
                       {
-                        TreatmentZoneId: "TZ2",
+                        TreatmentZoneID: "TZ2",
                         Border: { exterior: { LinearRing: { posList: "0 0 1 0 0 0" } } },
                       },
                     ],
@@ -232,7 +238,7 @@ describe("transformRegelingspercelenGLBToGeoJSON", () => {
                   TreatmentZone: [
                     null, // Coverage for !tz
                     {
-                      TreatmentZoneId: "TZ_OK",
+                      TreatmentZoneID: "TZ_OK",
                       Border: { exterior: { LinearRing: { posList: "0 0 1 0 0 0" } } },
                     },
                   ],
@@ -246,6 +252,6 @@ describe("transformRegelingspercelenGLBToGeoJSON", () => {
     const result = transformRegelingspercelenGLBToGeoJSON(input)
     expect(result.features).toHaveLength(1)
     const task = result.features[0].properties.Task[1]
-    expect(task.Operation[1].TreatmentZone[1].TreatmentZoneId).toBe("TZ_OK")
+    expect(task.Operation[1].TreatmentZone[1].TreatmentZoneID).toBe("TZ_OK")
   })
 })

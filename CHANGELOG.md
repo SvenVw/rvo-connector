@@ -5,7 +5,7 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [2.3.0] - UNRELEASED
+## [2.5.0] - UNRELEASED
 
 ### Added
 
@@ -16,6 +16,37 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Builders: Added SOAP builders `buildRaadplegenDierenRequest` and `buildRaadplegenDierDetailsRequest` with WS-Security support.
 - Transformers: Added XML-to-JSON transformers for DierenWS responses with automatic list normalization and XML flattening.
 - Examples: Added interactive `examples/request-dieren-tvs.ts` to showcase both new animal services in action.
+
+## [2.4.1] - UNRELEASED
+
+### Fixed
+
+- GLB: The field quality indicators (`QualityIndicatorType`) in the GeoJSON output of `opvragenRegelingspercelenGLB` are now processed like those of the other services: xml2js text nodes are flattened, the GML geometry becomes a GeoJSON `geometry`, and `enrichResponse` adds labels. They were returned unprocessed before.
+- Types: The GLB types now match the property names RVO returns: `GLBFieldid`, `Fielddesignator`, `QualityIndicatorType`, `GLBTask.TaskID`, `GLBOperation.OperationID` and `GLBOperation.TreatmentZone`, `GLBTreatmentzone.TreatmentZoneID`, `TreatmentZoneIDVersion` and `geometry` (was `Border`). Numeric fields are typed `string | number`, like `MestFieldProperties`, and `Voorteelt` / `Nateelt` can be a single object (new `GLBVoorteelt` and `GLBNateelt` interfaces). Code that used the old names did not compile against the actual output: those properties were always `undefined`.
+
+## [2.4.0] - 2026-10-08
+
+### Added
+
+- `RvoSoapFaultError`: SOAP faults returned by RVO are now thrown as a typed error exposing `ediCode`, `ediDescription`, `faultCode`, `faultString`, `httpStatus` and `rawResponse`. Faults are detected regardless of the HTTP status.
+- `EDI009` (Toegang geweigerd) faults get an explanatory message. When `farmId` was sent, it points out that farmers querying their own farm should omit `farmId`.
+
+### Changed
+
+- Clarified in the README, TypeDoc and example scripts that `farmId` (sent as `ThirdPartyFarmID`) is only for advisors/intermediaries with a machtiging querying another farm, and must be omitted when querying your own farm.
+- SOAP fault responses no longer throw the generic `Request failed: <status> - <body>` error. Code matching on that message should check for `RvoSoapFaultError` instead.
+
+## [2.3.0] - 2026-10-05
+
+### Added
+
+- `logXml` client option (`'none' | 'request' | 'response' | 'both'`) to log the SOAP XML sent to and received from RVO via `console.debug`. The ABA password is redacted in the logged request.
+
+### Security
+
+- Patch for CVE-2026-53571
+- Patch for CVE-2026-84373
+- Patch for CVE-2026-53632
 
 ## [2.2.5] - 2026-08-14
 

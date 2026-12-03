@@ -15,6 +15,7 @@ import type {
   RvoTokenResponse,
 } from "./types"
 import { TvsAuth } from "./auth/tvs"
+import { RvoSoapFaultError, parseSoapFault, type RvoSoapFaultContext } from "./errors"
 import { DEFAULT_REQUEST_TIMEOUT_MS } from "./utils/constants"
 import {
   buildBedrijfspercelenRequest,
@@ -105,6 +106,14 @@ export interface AuthUrlOptions {
   state?: string
 }
 
+/** Replaces the ABA password in a SOAP request so it can be logged safely. */
+function redactSoapXml(xml: string): string {
+  return xml.replace(
+    /(<(?:[\w-]+:)?Password\b[^>]*>)[\s\S]*?(<\/(?:[\w-]+:)?Password>)/g,
+    "$1***$2",
+  )
+}
+
 /**
  * The main client for interacting with RVO webservices.
  * Handles authentication (ABA or TVS/eHerkenning) and SOAP request execution.
@@ -126,7 +135,12 @@ export class RvoClient {
     this.config = {
       authMode: "TVS", // Default authentication mode
       environment: "acceptance", // Default environment
+      logXml: "none", // Default: no XML logging
       ...config,
+    }
+
+    if (!["none", "request", "response", "both"].includes(this.config.logXml as string)) {
+      throw new Error('logXml must be one of "none", "request", "response" or "both".')
     }
 
     if (this.config.requestTimeoutMs !== undefined && this.config.requestTimeoutMs < 0) {
@@ -232,7 +246,7 @@ export class RvoClient {
    *
    * @param token The access token string.
    */
-  public setAccessToken(token: string) {
+  public setAccessToken(token: string): void {
     this.accessToken = token
   }
 
@@ -266,6 +280,7 @@ export class RvoClient {
       options.outputFormat,
       (result: unknown) =>
         transformBedrijfspercelenToGeoJSON(result, { enrichResponse: options.enrichResponse }),
+      { farmIdSent: Boolean(options.farmId) },
     )
   }
 
@@ -299,6 +314,7 @@ export class RvoClient {
       options.outputFormat,
       (result: unknown) =>
         transformRegelingspercelenMestToGeoJSON(result, { enrichResponse: options.enrichResponse }),
+      { farmIdSent: Boolean(options.farmId) },
     )
   }
 
@@ -332,6 +348,7 @@ export class RvoClient {
       options.outputFormat,
       (result: unknown) =>
         transformRegelingspercelenGLBToGeoJSON(result, { enrichResponse: options.enrichResponse }),
+      { farmIdSent: Boolean(options.farmId) },
     )
   }
 
@@ -360,6 +377,7 @@ export class RvoClient {
       options.outputFormat,
       (result: unknown) =>
         transformRaadplegenDieren(result, { enrichResponse: options.enrichResponse }),
+      undefined,
       url,
     )
   }
@@ -389,6 +407,7 @@ export class RvoClient {
       options.outputFormat,
       (result: unknown) =>
         transformRaadplegenDierDetails(result, { enrichResponse: options.enrichResponse }),
+      undefined,
       url,
     )
   }
@@ -415,13 +434,16 @@ export class RvoClient {
    * @param soapXml The complete SOAP XML request body.
    * @param outputFormat Preferred output format (xml, geojson, or json).
    * @param transformer Function to convert parsed XML to GeoJSON or clean JSON.
+   * @param faultContext Context of the request, used to explain SOAP faults.
    * @param customUrl Optional custom endpoint URL.
    * @returns A promise resolving to the parsed XML result or transformed output.
+   * @throws RvoSoapFaultError if RVO responds with a SOAP fault.
    */
   private async executeSoapRequest<TResult>(
     soapXml: string,
     outputFormat?: "xml" | "geojson" | "json",
     transformer?: (result: unknown) => TResult,
+    faultContext?: RvoSoapFaultContext,
     customUrl?: string,
   ): Promise<TResult> {
     const isTvs = this.config.authMode === "TVS"
@@ -437,6 +459,11 @@ export class RvoClient {
 
     const timeout = this.config.requestTimeoutMs ?? DEFAULT_REQUEST_TIMEOUT_MS
     const signal = timeout > 0 ? AbortSignal.timeout(timeout) : undefined
+
+    const logXml = this.config.logXml
+    if (logXml === "request" || logXml === "both") {
+      console.debug(`[rvo-connector] SOAP request to ${url}:\n${redactSoapXml(soapXml)}`)
+    }
 
     let response: Response
     try {
@@ -457,6 +484,16 @@ export class RvoClient {
     }
 
     const responseText = await response.text()
+
+    if (logXml === "response" || logXml === "both") {
+      console.debug(`[rvo-connector] SOAP response (${response.status}):\n${responseText}`)
+    }
+
+    // RVO normally returns HTTP 500 for faults, but check regardless of the status
+    const fault = await parseSoapFault(responseText)
+    if (fault) {
+      throw new RvoSoapFaultError(fault, response.status, responseText, faultContext)
+    }
 
     if (!response.ok) {
       throw new Error(`Request failed: ${response.status} - ${responseText}`)

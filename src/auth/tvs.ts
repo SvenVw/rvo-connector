@@ -102,8 +102,11 @@ export class TvsAuth {
       }
 
       return (await response.json()) as RvoTokenResponse
-    } catch (error: any) {
-      if (error.name === "TimeoutError" || error.name === "AbortError") {
+    } catch (error: unknown) {
+      if (
+        error instanceof Error &&
+        (error.name === "TimeoutError" || error.name === "AbortError")
+      ) {
         throw new Error(`Request to token endpoint timed out after ${this.timeoutMs}ms`)
       }
       throw error
