@@ -29,7 +29,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Error messages are now RVO's original (Dutch) messages, prefixed with RVO's error code, e.g. `EDI009: Toegang geweigerd. U bent niet gemachtigd om deze actie uit te voeren.` instead of `RVO denied access (EDI009): "..."`. The EDI009 explanation moved to `RvoSoapFaultError.hint`. Code that matches on the old message text should check `ediCode` instead.
 
-## [2.4.1] - UNRELEASED
+## [2.4.1] - 2026-12-03
 
 ### Fixed
 
