@@ -32,6 +32,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - GLB: The field quality indicators (`QualityIndicatorType`) in the GeoJSON output of `opvragenRegelingspercelenGLB` are now processed like those of the other services: xml2js text nodes are flattened, the GML geometry becomes a GeoJSON `geometry`, and `enrichResponse` adds labels. They were returned unprocessed before.
 - Types: The GLB types now match the property names RVO returns: `GLBFieldid`, `Fielddesignator`, `QualityIndicatorType`, `GLBTask.TaskID`, `GLBOperation.OperationID` and `GLBOperation.TreatmentZone`, `GLBTreatmentzone.TreatmentZoneID`, `TreatmentZoneIDVersion` and `geometry` (was `Border`). Numeric fields are typed `string | number`, like `MestFieldProperties`, and `Voorteelt` / `Nateelt` can be a single object (new `GLBVoorteelt` and `GLBNateelt` interfaces). Code that used the old names did not compile against the actual output: those properties were always `undefined`.
 
+### Changed
+
+- Dependencies: Updated `proj4` to 2.23.0. The RD New → WGS84 conversion gives the same coordinates, because the RD New definition sets its datum shift (`+towgs84`) explicitly.
+
+### Security
+
+- Development dependencies: Updated `vite` (via `vitest`) to 8.4.1 and `markdown-it` (via `typedoc`) to 14.3.3 for GHSA-587h-7wmj-h5pm, GHSA-gfr2-rv44-r23c and related advisories. These are not part of the published package.
+
 ## [2.4.0] - 2026-10-08
 
 ### Added
