@@ -896,6 +896,9 @@ describe("RvoClient (Acceptance Environment)", () => {
     it("should fall back to the built-in labels and retry only after 5 minutes when ReferentieWS fails", async () => {
       const mockFetch = mockIenr(503)
       const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
+      // Freeze the clock, so the failure time is exactly `start`
+      const start = Date.now()
+      const clock = vi.spyOn(Date, "now").mockReturnValue(start)
       const client = abaClient()
 
       const result = await client.raadplegenDieren({
@@ -912,8 +915,7 @@ describe("RvoClient (Acceptance Environment)", () => {
       expect(warn.mock.calls[0][0]).toContain("using the built-in labels for the next 5 minutes")
 
       // Within the retry window: only the DierenWS request, no new warning
-      const now = Date.now()
-      const clock = vi.spyOn(Date, "now").mockReturnValue(now + IENR_CODELISTS_RETRY_MS - 1)
+      clock.mockReturnValue(start + IENR_CODELISTS_RETRY_MS - 1)
       mockFetch.mockClear()
       await client.raadplegenDieren({
         ...dierenOptions,
@@ -924,7 +926,7 @@ describe("RvoClient (Acceptance Environment)", () => {
       expect(warn).toHaveBeenCalledTimes(1)
 
       // After the retry window: the code lists are requested again
-      clock.mockReturnValue(now + IENR_CODELISTS_RETRY_MS)
+      clock.mockReturnValue(start + IENR_CODELISTS_RETRY_MS)
       mockFetch.mockClear()
       await client.raadplegenDieren({
         ...dierenOptions,
