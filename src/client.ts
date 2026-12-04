@@ -20,6 +20,9 @@ import type {
   RaadplegenLandenJsonResponse,
   RaadplegenDiersoortenJsonResponse,
   RaadplegenDomeinenJsonResponse,
+  RdplnHoudersWaarvoorGemachtigdOptions,
+  RdplnHoudersWaarvoorGemachtigdJsonResponse,
+  RdplnHoudersWaarvoorGemachtigdResponse,
   RvoAuthTvsConfig,
   RvoTokenResponse,
 } from "./types"
@@ -36,6 +39,7 @@ import {
   buildRaadplegenLandenRequest,
   buildRaadplegenDiersoortenRequest,
   buildRaadplegenDomeinenRequest,
+  buildRdplnHoudersWaarvoorGemachtigdRequest,
 } from "./soap/builder"
 import { transformBedrijfspercelenToGeoJSON } from "./transformers/bedrijfspercelen"
 import { transformRegelingspercelenMestToGeoJSON } from "./transformers/regelingspercelen-mest"
@@ -52,6 +56,7 @@ import {
   transformRaadplegenHaarkleuren,
   transformRaadplegenLanden,
 } from "./transformers/referentie"
+import { transformRdplnHoudersWaarvoorGemachtigd } from "./transformers/machtigingen"
 
 // Default Endpoints for different environments
 const ENDPOINTS = {
@@ -64,6 +69,8 @@ const ENDPOINTS = {
     bmsDierenAba: "https://dbrbms-acc.agro.nl/ienrservice_air1/services/DierenWS",
     bmsReferentieTvs: "https://dbrbms-acc.agro.nl/ienrservice_air1/services/ReferentieWS",
     bmsReferentieAba: "https://dbrbms-acc.agro.nl/ienrservice_air1/services/ReferentieWS",
+    bmsMachtigingenTvs: "https://dbrbms-acc.agro.nl/ienrservice_air1/services/MachtigingenWS",
+    bmsMachtigingenAba: "https://dbrbms-acc.agro.nl/ienrservice_air1/services/MachtigingenWS",
   },
   production: {
     tvsAuthorize: "https://rd2.toegang.overheid.nl/kvo/authorize",
@@ -74,6 +81,8 @@ const ENDPOINTS = {
     bmsDierenAba: "https://dbrbms.agro.nl/ienrservice/services/DierenWS",
     bmsReferentieTvs: "https://dbrbms.agro.nl/ienrservice/services/ReferentieWS",
     bmsReferentieAba: "https://dbrbms.agro.nl/ienrservice/services/ReferentieWS",
+    bmsMachtigingenTvs: "https://dbrbms.agro.nl/ienrservice/services/MachtigingenWS",
+    bmsMachtigingenAba: "https://dbrbms.agro.nl/ienrservice/services/MachtigingenWS",
   },
 }
 
@@ -93,6 +102,8 @@ const EHERKENNING_SCOPES = {
  * - `'raadplegenDierDetails'`: Retrieve animal details (BMS/I&R).
  * - `'raadplegenHaarkleuren'`, `'raadplegenLanden'`, `'raadplegenDiersoorten'`,
  *   `'raadplegenDomeinen'`: Retrieve I&R code lists (BMS/I&R ReferentieWS).
+ * - `'rdplnHoudersWaarvoorGemachtigd'`: Retrieve the houders that authorised you, e.g. the
+ *   relatienummer of the houder of a UBN (BMS/I&R MachtigingenWS).
  */
 export type RvoService =
   | "opvragenBedrijfspercelen"
@@ -105,6 +116,7 @@ export type RvoService =
   | "raadplegenLanden"
   | "raadplegenDiersoorten"
   | "raadplegenDomeinen"
+  | "rdplnHoudersWaarvoorGemachtigd"
 
 const SERVICE_SCOPES: Record<RvoService, string> = {
   opvragenBedrijfspercelen: "RVO-WS.GEO.bp.lezen",
@@ -118,6 +130,8 @@ const SERVICE_SCOPES: Record<RvoService, string> = {
   raadplegenLanden: "RVO-WS.IenR.Raadplegen",
   raadplegenDiersoorten: "RVO-WS.IenR.Raadplegen",
   raadplegenDomeinen: "RVO-WS.IenR.Raadplegen",
+  // Not documented by RVO for MachtigingenWS; assumed to be the same as DierenWS
+  rdplnHoudersWaarvoorGemachtigd: "RVO-WS.IenR.Raadplegen",
 }
 
 /**
@@ -208,6 +222,9 @@ export class RvoClient {
     const bmsDierenAbaUrl = this.config.bmsDierenAbaUrl || envEndpoints.bmsDierenAba
     const bmsReferentieTvsUrl = this.config.bmsReferentieUrl || envEndpoints.bmsReferentieTvs
     const bmsReferentieAbaUrl = this.config.bmsReferentieAbaUrl || envEndpoints.bmsReferentieAba
+    const bmsMachtigingenTvsUrl = this.config.bmsMachtigingenUrl || envEndpoints.bmsMachtigingenTvs
+    const bmsMachtigingenAbaUrl =
+      this.config.bmsMachtigingenAbaUrl || envEndpoints.bmsMachtigingenAba
 
     // Configure TVS Auth
     if (this.config.authMode === "TVS") {
@@ -241,6 +258,8 @@ export class RvoClient {
     this.config.bmsDierenAbaUrl = bmsDierenAbaUrl
     this.config.bmsReferentieUrl = bmsReferentieTvsUrl
     this.config.bmsReferentieAbaUrl = bmsReferentieAbaUrl
+    this.config.bmsMachtigingenUrl = bmsMachtigingenTvsUrl
+    this.config.bmsMachtigingenAbaUrl = bmsMachtigingenAbaUrl
   }
 
   // --- Auth Methods (TVS) ---
@@ -609,6 +628,44 @@ export class RvoClient {
   }
 
   /**
+   * Calls the `rdplnHoudersWaarvoorGemachtigd` SOAP service
+   * (BMS/I&R MachtigingenWS, "Raadplegen Houders waarvoor Gemachtigd").
+   * Retrieves the houders (farmers) that authorised the user, with their relatienummer, name,
+   * address and machtigingen.
+   *
+   * Use it to find the `selRelatienummerHouder` for DierenWS from a UBN:
+   * `{ selHouderIdAlternatief: ubn, selHouderIdAlternatiefType: "UBN" }`.
+   *
+   * @param options Selection criteria and output options. Without criteria, all houders that authorised the user are returned.
+   * @returns A promise resolving to the raw XML (`'xml'`), the cleaned JSON (`'json'`) or the parsed xml2js object.
+   * @throws RvoSoapFaultError if RVO responds with a SOAP fault.
+   * @throws RvoVerwerkingsresultaatError with `outputFormat: 'json'` if RVO reports a blocking
+   * error, e.g. IRD-00213 when the user is not authorised by the selected houder.
+   */
+  public rdplnHoudersWaarvoorGemachtigd(
+    options: RdplnHoudersWaarvoorGemachtigdOptions & { outputFormat: "json" },
+  ): Promise<RdplnHoudersWaarvoorGemachtigdJsonResponse>
+  public rdplnHoudersWaarvoorGemachtigd(
+    options: RdplnHoudersWaarvoorGemachtigdOptions & { outputFormat: "xml" },
+  ): Promise<string>
+  public rdplnHoudersWaarvoorGemachtigd(
+    options?: RdplnHoudersWaarvoorGemachtigdOptions,
+  ): Promise<RdplnHoudersWaarvoorGemachtigdResponse>
+  public async rdplnHoudersWaarvoorGemachtigd(
+    options: RdplnHoudersWaarvoorGemachtigdOptions = {},
+  ): Promise<RdplnHoudersWaarvoorGemachtigdResponse> {
+    this.validateAuth()
+    const { outputFormat, ...params } = options
+    return this.executeSoapRequest<RdplnHoudersWaarvoorGemachtigdResponse>(
+      buildRdplnHoudersWaarvoorGemachtigdRequest(params),
+      outputFormat,
+      transformRdplnHoudersWaarvoorGemachtigd,
+      undefined,
+      this.getBmsMachtigingenEndpoint(),
+    )
+  }
+
+  /**
    * Returns the I&R code lists used by `enrichResponse`, loading them once per client.
    * A failed load is remembered for `IENR_CODELISTS_RETRY_MS`, so a lasting failure (e.g. no
    * access to ReferentieWS) does not repeat the requests to RVO on every call.
@@ -679,6 +736,19 @@ export class RvoClient {
     return isTvs
       ? { url: this.config.bmsReferentieUrl! }
       : { url: this.config.bmsReferentieAbaUrl!, basicAuth: true }
+  }
+
+  /**
+   * Returns the MachtigingenWS endpoint for the current authentication mode (HTTP Basic auth
+   * for ABA, like DierenWS).
+   *
+   * @returns The endpoint URL and whether to send HTTP Basic auth.
+   */
+  private getBmsMachtigingenEndpoint(): SoapEndpoint {
+    const isTvs = this.config.authMode === "TVS"
+    return isTvs
+      ? { url: this.config.bmsMachtigingenUrl! }
+      : { url: this.config.bmsMachtigingenAbaUrl!, basicAuth: true }
   }
 
   /**

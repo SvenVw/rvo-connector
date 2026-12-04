@@ -197,7 +197,7 @@ export function findResponse(response: unknown, responseName: string): XmlRecord
  * @param root The cleaned response element, modified in place.
  * @throws RvoVerwerkingsresultaatError if `succesIndicator` is `N` and `soortFoutIndicator` is `F`.
  */
-function handleVerwerkingsresultaat(root: XmlRecord): void {
+export function handleVerwerkingsresultaat(root: XmlRecord): void {
   const resultaat = root.verwerkingsresultaat
   if (!isRecord(resultaat)) return
 

@@ -31,6 +31,7 @@ Before using this package, ensure you have completed the following steps with RV
   - `raadplegenDieren`: Retrieve registered animal list (BMS/I&R DierenWS).
   - `raadplegenDierDetails`: Retrieve extensive details for an individual animal (BMS/I&R DierenWS).
   - `raadplegenHaarkleuren`, `raadplegenLanden`, `raadplegenDiersoorten`, `raadplegenDomeinen`: Retrieve the I&R code lists (BMS/I&R ReferentieWS).
+  - `rdplnHoudersWaarvoorGemachtigd`: Retrieve the houders (farmers) that authorised you, e.g. to find the relatienummer of the houder of a UBN (BMS/I&R MachtigingenWS).
 - **Environment Handling**: Built-in support for `acceptance` and `production` environments with automatic endpoint selection.
 - **Type Safety**: Written in TypeScript with full type definitions.
 - **SOAP Integration**: Automates XML request building and response parsing for RVO's SOAP services.
@@ -232,8 +233,9 @@ Retrieve registered animal lists and detailed records on individual animals (e.g
 try {
   // 1. List animals using raadplegenDieren
   const listResult = await client.raadplegenDieren({
-    selRelatienummerHouder: "RELATIENUMMER_HOUDER",
+    selRelatienummerHouder: "RELATIENUMMER_HOUDER", // the farmer responsible for the UBN, not your own
     selMeldingeenheid: "UBN_NUMBER",
+    selDierSoort: "1", // rund; required unless selDierLevensnummer is given
     outputFormat: "json", // returns clean Javascript array structure
     enrichResponse: true, // adds descriptiveValues, e.g. { dierHaarkleur: "Zwartbont", dierLandcode: "NEDERLAND" }
   })
@@ -260,6 +262,7 @@ try {
 
 Notes for DierenWS:
 
+- `selRelatienummerHouder` is the relatienummer of the houder (farmer) responsible for `selMeldingeenheid`, not your own relatienummer as gemachtigde. You must be that houder or hold a machtiging from it. If you only know the UBN, look the houder up with `rdplnHoudersWaarvoorGemachtigd` (see MachtigingenWS below). Typical errors: `IRD-00269` (the relatienummer is not a houder with a UBN), `IRD-00213` (no machtiging from this houder) and `IRD-00367` (`raadplegenDieren` without `selDierSoort`).
 - Dates use the I&R format `DD-MM-YYYY` (e.g. `selPeilDatum: "01-01-2026"`).
 - With `outputFormat: "json"`, a blocking error in the `verwerkingsresultaat` is thrown as `RvoVerwerkingsresultaatError`. Warnings stay in `verwerkingsresultaat` of the response.
 - I&R uses a separate ABA account. With ABA, DierenWS calls send the credentials as HTTP Basic auth (Berichtenboek I&R §2.3.2) instead of the WS-Security `UsernameToken` used for EDI-Crop.
@@ -285,6 +288,31 @@ const { domein } = await client.raadplegenDomeinen({
 ReferentieWS uses the same account and authentication as DierenWS; no machtiging is needed.
 
 `indStal` in `raadplegenDiersoorten` is not a J/N indicator, although the XSD types it `jaNeeIndicatorType` (which only limits it to one character). It holds a code from domain `IRD_IND_STAL`, as the berichtenboek says, and is returned as RVO sends it: `"1"` stal and stalkenmerken, `"2"` only the gebouwcode (required), `"3"` only the gebouwcode (optional). Get the current labels with `raadplegenDomeinen({ selDomeincode: "IRD_IND_STAL" })`. RVO does not document a separate TVS scope for it: the client requests `RVO-WS.IenR.Raadplegen`, as for DierenWS.
+
+#### MachtigingenWS (houders that authorised you)
+
+DierenWS needs the relatienummer of the houder of a UBN. Look it up from the UBN (or a KvK number) with "Raadplegen Houders waarvoor Gemachtigd":
+
+```typescript
+const { houdergegevens } = await client.rdplnHoudersWaarvoorGemachtigd({
+  selHouderIdAlternatief: "UBN_NUMBER",
+  selHouderIdAlternatiefType: "UBN", // or "KVK"
+  outputFormat: "json",
+})
+const relatienummerHouder = houdergegevens[0]?.relatienummerHouder
+
+const dieren = await client.raadplegenDieren({
+  selRelatienummerHouder: relatienummerHouder ?? "",
+  selMeldingeenheid: "UBN_NUMBER",
+  selDierSoort: "1",
+  outputFormat: "json",
+})
+```
+
+- Without selection criteria, it returns all houders that authorised you, each with their `machtigingen` (`typeMachtiging` from domain `IRD_TYPE_MTG`: `M` meldingen, `O` (oor)merken, `I` informatieproducten, `G` gegevenslevering).
+- A UBN or houder that did not authorise you gives `RvoVerwerkingsresultaatError` `IRD-00213: U bent niet gemachtigd door deze houder`.
+- The response contains the name and address of each houder. For sole traders that is personal data, so only keep what you need.
+- It uses the same account and authentication as DierenWS. RVO does not document a TVS scope for MachtigingenWS: the client requests `RVO-WS.IenR.Raadplegen`.
 
 ### ABA Authentication
 

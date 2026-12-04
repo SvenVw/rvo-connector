@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, beforeAll } from "vitest"
-import { RvoClient, RvoSoapFaultError } from "../src/index"
+import { RvoClient, RvoSoapFaultError, RvoVerwerkingsresultaatError } from "../src/index"
 import { IENR_CODELISTS_RETRY_MS } from "../src/utils/constants"
 import "dotenv/config"
 
@@ -936,6 +936,102 @@ describe("RvoClient (Acceptance Environment)", () => {
       expect(mockFetch).toHaveBeenCalledTimes(6)
       clock.mockRestore()
       warn.mockRestore()
+    })
+  })
+
+  describe("MachtigingenWS (I&R)", () => {
+    /** Wraps a response body in a SOAP envelope, as I&R MachtigingenWS sends it. */
+    function soap(body: string): string {
+      return `<?xml version="1.0"?><soapenv:Envelope xmlns:soapenv="http://schemas.xmlsoap.org/soap/envelope/"><soapenv:Body><rdplnHoudersWaarvoorGemachtigdResponse xmlns="http://www.ienr.org/schemas/types/machtigingen_v3_0">${body}</rdplnHoudersWaarvoorGemachtigdResponse></soapenv:Body></soapenv:Envelope>`
+    }
+
+    /** Mocks fetch with a MachtigingenWS response and returns the mock. */
+    function mockMachtigingenResponse(body: string): ReturnType<typeof vi.mocked<typeof fetch>> {
+      const mockFetch = vi.mocked(global.fetch)
+      mockFetch.mockReset()
+      mockFetch.mockResolvedValue({
+        ok: true,
+        status: 200,
+        text: async () => soap(body),
+      } as unknown as Response)
+      return mockFetch
+    }
+
+    it("should look up the houder of a UBN with HTTP Basic auth", async () => {
+      const client = new RvoClient({
+        authMode: "ABA",
+        environment: "acceptance",
+        clientName: TVS_CLIENT_NAME!,
+        aba: { username: "ienr-user", password: "ienr-pass" },
+      })
+      const mockFetch = mockMachtigingenResponse(
+        "<requestID>1</requestID><verwerkingsresultaat><succesIndicator>J</succesIndicator></verwerkingsresultaat><houdergegevens><relatienummerHouder>100000001</relatienummerHouder><machtigingen><typeMachtiging>M</typeMachtiging></machtigingen></houdergegevens>",
+      )
+
+      const result = await client.rdplnHoudersWaarvoorGemachtigd({
+        selHouderIdAlternatief: "1234",
+        selHouderIdAlternatiefType: "UBN",
+        outputFormat: "json",
+      })
+
+      const [url, init] = mockFetch.mock.calls[0]
+      const headers = init?.headers as Record<string, string>
+      expect(url).toBe("https://dbrbms-acc.agro.nl/ienrservice_air1/services/MachtigingenWS")
+      expect(headers["Authorization"]).toBe(
+        `Basic ${Buffer.from("ienr-user:ienr-pass").toString("base64")}`,
+      )
+      expect(init?.body as string).toContain(
+        "<mtg:selHouderIdAlternatief>1234</mtg:selHouderIdAlternatief>",
+      )
+      expect(init?.body as string).not.toContain("outputFormat")
+      expect(result.houdergegevens).toHaveLength(1)
+      expect(result.houdergegevens[0].relatienummerHouder).toBe("100000001")
+      expect(result.houdergegevens[0].machtigingen).toHaveLength(1)
+    })
+
+    it("should send a Bearer token to the production endpoint in TVS mode", async () => {
+      const client = new RvoClient({
+        authMode: "TVS",
+        environment: "production",
+        clientName: TVS_CLIENT_NAME!,
+        tvs: {
+          clientId: TVS_CLIENT_ID!,
+          redirectUri: TVS_REDIRECT_URI!,
+          pkioPrivateKey: PKIO_PRIVATE_KEY!,
+        },
+      })
+      client.setAccessToken("fake-access-token")
+      const mockFetch = mockMachtigingenResponse(
+        "<requestID>1</requestID><verwerkingsresultaat><succesIndicator>J</succesIndicator></verwerkingsresultaat>",
+      )
+
+      const xml = await client.rdplnHoudersWaarvoorGemachtigd({ outputFormat: "xml" })
+
+      const [url, init] = mockFetch.mock.calls[0]
+      const headers = init?.headers as Record<string, string>
+      expect(url).toBe("https://dbrbms.agro.nl/ienrservice/services/MachtigingenWS")
+      expect(headers["Authorization"]).toBe("Bearer fake-access-token")
+      expect(xml).toContain("rdplnHoudersWaarvoorGemachtigdResponse")
+    })
+
+    it("should throw RvoVerwerkingsresultaatError when not authorised by the houder", async () => {
+      const client = new RvoClient({
+        authMode: "ABA",
+        environment: "acceptance",
+        clientName: TVS_CLIENT_NAME!,
+        aba: { username: "ienr-user", password: "ienr-pass" },
+      })
+      mockMachtigingenResponse(
+        "<requestID>1</requestID><verwerkingsresultaat><foutcode>IRD-00213</foutcode><foutmelding>U bent niet gemachtigd door deze houder</foutmelding><soortFoutIndicator>F</soortFoutIndicator><succesIndicator>N</succesIndicator></verwerkingsresultaat>",
+      )
+
+      await expect(
+        client.rdplnHoudersWaarvoorGemachtigd({
+          selHouderIdAlternatief: "9999",
+          selHouderIdAlternatiefType: "UBN",
+          outputFormat: "json",
+        }),
+      ).rejects.toThrow(RvoVerwerkingsresultaatError)
     })
   })
 })

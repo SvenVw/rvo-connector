@@ -47,11 +47,40 @@ try {
     const ubn = (
       await ask("\nPlease enter the Meldingeenheid (UBN) to query animals [required]: ")
     ).trim()
-    const relatieHouder = (await ask("\nPlease enter the Relatienummer Houder [required]: ")).trim()
-
-    if (!ubn || !relatieHouder) {
-      throw new Error("Both UBN and Relatienummer Houder are required for raadplegenDieren.")
+    if (!ubn) {
+      throw new Error("A UBN is required for raadplegenDieren.")
     }
+
+    // The houder (farmer) responsible for the UBN, not your own relatienummer as gemachtigde:
+    // RVO answers IRD-00269 for a relatie without UBN and IRD-00213 without a machtiging.
+    let relatieHouder = (
+      await ask(
+        "\nPlease enter the Relatienummer of the houder (farmer) responsible for this UBN [empty: look it up]: ",
+      )
+    ).trim()
+
+    if (!relatieHouder) {
+      console.log("\nLooking up the houder of this UBN using rdplnHoudersWaarvoorGemachtigd...")
+      const houders = await client.rdplnHoudersWaarvoorGemachtigd({
+        selHouderIdAlternatief: ubn,
+        selHouderIdAlternatiefType: "UBN",
+        outputFormat: "json",
+      })
+      relatieHouder = houders.houdergegevens[0]?.relatienummerHouder ?? ""
+      if (!relatieHouder) {
+        throw new Error("No houder found for this UBN that authorised you.")
+      }
+      // Only digits: the value comes from RVO and is printed to the log
+      console.log(`Found relatienummer houder: ${relatieHouder.replace(/\D/g, "")}`)
+    }
+
+    // Without a levensnummer, RVO requires a diersoort (IRD-00367)
+    const dierSoort =
+      (
+        await ask(
+          "\nPlease enter the Diersoort code (1 = rund, 3 = schaap, 4 = geit, 7 = paardachtigen) [default: 1]: ",
+        )
+      ).trim() || "1"
 
     const tempDir = path.join(process.cwd(), "temp")
     if (!fs.existsSync(tempDir)) {
@@ -62,6 +91,7 @@ try {
     const listResult = await client.raadplegenDieren({
       selRelatienummerHouder: relatieHouder,
       selMeldingeenheid: ubn,
+      selDierSoort: dierSoort,
       outputFormat: "json",
       enrichResponse: true,
     })
@@ -74,7 +104,9 @@ try {
 
     const firstAnimal = listResult.dieren[0]
     if (!firstAnimal?.dierLevensnummer) {
-      console.log("\nNo animals found in the returned list to query details for.")
+      console.log(
+        `\nNo animals of diersoort ${dierSoort} found on this UBN. Try another diersoort code.`,
+      )
     } else {
       console.log("\n2. Fetching details for the first animal using raadplegenDierDetails...")
       const detailsResult = await client.raadplegenDierDetails({

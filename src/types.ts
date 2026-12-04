@@ -105,6 +105,16 @@ export interface RvoClientConfig {
    * If omitted, the default URL for the selected environment is used.
    */
   bmsReferentieAbaUrl?: string
+  /**
+   * Optional override for the BMS MachtigingenWS webservice URL (TVS mode).
+   * If omitted, the default URL for the selected environment is used.
+   */
+  bmsMachtigingenUrl?: string
+  /**
+   * Optional override for the BMS MachtigingenWS webservice URL (ABA mode).
+   * If omitted, the default URL for the selected environment is used.
+   */
+  bmsMachtigingenAbaUrl?: string
 
   /**
    * Timeout in milliseconds for API requests (e.g., SOAP calls).
@@ -694,7 +704,8 @@ export type IenrJaNee = "J" | "N"
 export interface RaadplegenDierenOptions {
   /**
    * Diersoort code (see "Raadplegen Diersoorten"), e.g. `"1"` for rund.
-   * Required unless `selDierLevensnummer` or `selDierOorspronkelijkeID` is given.
+   * Required unless `selDierLevensnummer` or `selDierOorspronkelijkeID` is given (otherwise RVO
+   * returns IRD-00367).
    */
   selDierSoort?: string
   /** (Alias) land code or ISO number code of the animal, e.g. `"NL"` or `"528"`. */
@@ -704,7 +715,11 @@ export interface RaadplegenDierenOptions {
    * e.g. `"NL12345789012"`. Cannot be combined with `selDierWerknummer`/`selDierWerknummerHoog`.
    */
   selDierLevensnummer?: string
-  /** Relatienummer of the houder (required). */
+  /**
+   * Relatienummer of the houder (farmer) responsible for `selMeldingeenheid` (required). Not your
+   * own relatienummer as gemachtigde: the user must be this houder or hold a machtiging from it.
+   * Otherwise RVO returns IRD-00269 (not a houder with a UBN) or IRD-00213 (no machtiging).
+   */
   selRelatienummerHouder: string
   /** Meldingeenheid (UBN) to query (required). */
   selMeldingeenheid: string
@@ -778,7 +793,11 @@ export interface RaadplegenDierenOptions {
  * See Berichtenboek I&R 3.0.7, chapter 6.
  */
 export interface RaadplegenDierDetailsOptions {
-  /** Relatienummer of the houder. Required to receive non-public data and with `selMeldingeenheid`. */
+  /**
+   * Relatienummer of the houder (farmer), not your own relatienummer as gemachtigde. Required to
+   * receive non-public data and with `selMeldingeenheid` (then the houder responsible for it).
+   * See {@link RaadplegenDierenOptions.selRelatienummerHouder} for the errors.
+   */
   selRelatienummerHouder?: string
   /** Meldingeenheid (UBN). Required with `selDierWerknummer` or `selNummerGezondheidscertificaat`. */
   selMeldingeenheid?: string
@@ -1214,3 +1233,93 @@ export interface RaadplegenDomeinenJsonResponse extends IenrRecord {
  * (no `outputFormat`) or the cleaned JSON (`'json'`).
  */
 export type IenrReferentieResponse<TJson> = string | IenrXmlResponse | TJson
+
+// --- BMS / I&R MachtigingenWS ---
+
+/**
+ * Options for the `rdplnHoudersWaarvoorGemachtigd` SOAP service
+ * (BMS/I&R MachtigingenWS, "Raadplegen Houders waarvoor Gemachtigd").
+ *
+ * Returns the houders (farmers) that authorised the user. Without selection criteria, all of
+ * them are returned. Use `selHouderIdAlternatief` with `selHouderIdAlternatiefType: "UBN"` to
+ * find the relatienummer of the houder of a UBN, as needed for `selRelatienummerHouder` in
+ * DierenWS. See Berichtenboek I&R 3.0.7, chapter 7.
+ */
+export interface RdplnHoudersWaarvoorGemachtigdOptions {
+  /** Name of the houder (max. 70 characters). */
+  selNaamHouder?: string
+  /** Plaatsnaam of the houder. */
+  selPlaatsnaamHouder?: string
+  /** Digits of the postcode of the houder, e.g. `"6708"`. */
+  selPostcodePlaatscodeHouder?: string
+  /** Letters of the postcode of the houder, e.g. `"PW"`. */
+  selPostcodeLettercodeHouder?: string
+  /** Huisnummer of the houder. */
+  selHuisnummerHouder?: string
+  /** Relatienummer of the houder. */
+  selRelatienummerHouder?: string
+  /** A UBN or KvK number instead of the relatienummer; set `selHouderIdAlternatiefType` with it. */
+  selHouderIdAlternatief?: string
+  /** What `selHouderIdAlternatief` holds: `"UBN"` or `"KVK"`. */
+  selHouderIdAlternatiefType?: "UBN" | "KVK"
+  /** Maximum number of houders to return. RVO stops and returns a warning when more are found. */
+  aantal?: number
+  /**
+   * Output format for the response.
+   * - `'xml'`: Returns the raw SOAP XML response as a string.
+   * - `'json'`: Returns a cleaned {@link RdplnHoudersWaarvoorGemachtigdJsonResponse}.
+   * - omitted: Returns the parsed xml2js object.
+   */
+  outputFormat?: "xml" | "json"
+}
+
+/** Agreement (overeenkomst) a machtiging is based on. */
+export interface IenrOvereenkomst extends IenrRecord {
+  code?: IenrValue
+  korteOmschrijving?: IenrValue
+}
+
+/** A machtiging of a houder. Dates are `DD-MM-YYYY`. */
+export interface IenrMachtiging extends IenrRecord {
+  /**
+   * Type of machtiging (domain `IRD_TYPE_MTG`): `"M"` meldingen, `"O"` (oor)merken,
+   * `"I"` aanvragen informatieproducten, `"G"` toestemming gegevenslevering.
+   */
+  typeMachtiging?: IenrValue
+  beginDatum?: IenrValue
+  eindDatum?: IenrValue
+  overeenkomst?: IenrOvereenkomst | null
+}
+
+/**
+ * A houder for which the user is authorised (`houdergegevensType` in `machtigingen_v3_0.xsd`).
+ * Contains the name and address of the houder: personal data for sole traders, so only keep
+ * what you need.
+ */
+export interface IenrHoudergegevens extends IenrRecord {
+  /** Relatienummer of the houder, to use as `selRelatienummerHouder` in DierenWS. */
+  relatienummerHouder?: IenrValue
+  naam?: IenrValue
+  adresOms?: IenrValue
+  postcodeOms?: IenrValue
+  plaatsnaam?: IenrValue
+  kvknummerHouder?: IenrValue
+  machtigingen: IenrMachtiging[]
+}
+
+/** Cleaned JSON response of `rdplnHoudersWaarvoorGemachtigd` (`outputFormat: 'json'`). */
+export interface RdplnHoudersWaarvoorGemachtigdJsonResponse extends IenrRecord {
+  requestID?: IenrValue
+  verwerkingsresultaat?: IenrVerwerkingsresultaat
+  /** The houders found; empty if none match. */
+  houdergegevens: IenrHoudergegevens[]
+}
+
+/**
+ * Response of `rdplnHoudersWaarvoorGemachtigd`: the raw XML string (`'xml'`), the parsed xml2js
+ * object (no `outputFormat`) or the cleaned JSON (`'json'`).
+ */
+export type RdplnHoudersWaarvoorGemachtigdResponse =
+  | string
+  | IenrXmlResponse
+  | RdplnHoudersWaarvoorGemachtigdJsonResponse

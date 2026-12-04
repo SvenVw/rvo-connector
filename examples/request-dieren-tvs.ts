@@ -52,7 +52,7 @@ try {
 
   // Step 1: Get Authorization URL
   const authUrl = client.getAuthorizationUrl({
-    services: ["raadplegenDieren", "raadplegenDierDetails"],
+    services: ["raadplegenDieren", "raadplegenDierDetails", "rdplnHoudersWaarvoorGemachtigd"],
   })
 
   console.log("\n1. Please open the following URL in your browser to authorize:")
@@ -84,13 +84,45 @@ try {
     const tokenData = await client.exchangeAuthCode(authorizationCode)
     console.log("Expires In (seconds):", tokenData.expires_in)
 
-    const ubn = await ask("\nPlease enter the Meldingeenheid (UBN) to query animals [required]: ")
-    const relatieHouder = await ask("\nPlease enter the Relatienummer Houder [required]: ")
+    const ubn = (
+      await ask("\nPlease enter the Meldingeenheid (UBN) to query animals [required]: ")
+    ).trim()
 
-    if (!ubn.trim() || !relatieHouder.trim()) {
-      console.error("\nERROR: Both UBN and Relatienummer Houder are required for raadplegenDieren.")
+    if (!ubn) {
+      console.error("\nERROR: A UBN is required for raadplegenDieren.")
       throw new Error("Required search parameters missing.")
     }
+
+    // The houder (farmer) responsible for the UBN, not your own relatienummer as gemachtigde:
+    // RVO answers IRD-00269 for a relatie without UBN and IRD-00213 without a machtiging.
+    let relatieHouder = (
+      await ask(
+        "\nPlease enter the Relatienummer of the houder (farmer) responsible for this UBN [empty: look it up]: ",
+      )
+    ).trim()
+
+    if (!relatieHouder) {
+      console.log("\nLooking up the houder of this UBN using rdplnHoudersWaarvoorGemachtigd...")
+      const houders = await client.rdplnHoudersWaarvoorGemachtigd({
+        selHouderIdAlternatief: ubn,
+        selHouderIdAlternatiefType: "UBN",
+        outputFormat: "json",
+      })
+      relatieHouder = houders.houdergegevens[0]?.relatienummerHouder ?? ""
+      if (!relatieHouder) {
+        throw new Error("No houder found for this UBN that authorised you.")
+      }
+      // Only digits: the value comes from RVO and is printed to the log
+      console.log(`Found relatienummer houder: ${relatieHouder.replace(/\D/g, "")}`)
+    }
+
+    // Without a levensnummer, RVO requires a diersoort (IRD-00367)
+    const dierSoort =
+      (
+        await ask(
+          "\nPlease enter the Diersoort code (1 = rund, 3 = schaap, 4 = geit, 7 = paardachtigen) [default: 1]: ",
+        )
+      ).trim() || "1"
 
     const formatRaw = await ask("\nChoose output format (xml/json) [default: json]: ")
     const format = formatRaw.trim().toLowerCase() === "xml" ? "xml" : "json"
@@ -101,18 +133,26 @@ try {
     }
 
     const selection = {
-      selRelatienummerHouder: relatieHouder.trim(),
-      selMeldingeenheid: ubn.trim(),
+      selRelatienummerHouder: relatieHouder,
+      selMeldingeenheid: ubn,
     }
 
     console.log("\n3. Fetching animal list using raadplegenDieren...")
     if (format === "xml") {
-      const xml = await client.raadplegenDieren({ ...selection, outputFormat: "xml" })
+      const xml = await client.raadplegenDieren({
+        ...selection,
+        selDierSoort: dierSoort,
+        outputFormat: "xml",
+      })
       const listFilePath = path.join(tempDir, "output-dieren-lijst.xml")
       fs.writeFileSync(listFilePath, xml, "utf8")
       console.log(`Successfully fetched animal list. Output written to: ${listFilePath}`)
     } else {
-      const listResult = await client.raadplegenDieren({ ...selection, outputFormat: "json" })
+      const listResult = await client.raadplegenDieren({
+        ...selection,
+        selDierSoort: dierSoort,
+        outputFormat: "json",
+      })
       const listFilePath = path.join(tempDir, "output-dieren-lijst.json")
       fs.writeFileSync(listFilePath, JSON.stringify(listResult, null, 2), "utf8")
       console.log(`Successfully fetched animal list. Output written to: ${listFilePath}`)
@@ -138,7 +178,9 @@ try {
         fs.writeFileSync(detailsFilePath, JSON.stringify(detailsResult, null, 2), "utf8")
         console.log(`Successfully fetched animal details. Output written to: ${detailsFilePath}`)
       } else {
-        console.log("\nNo animals found in the returned list to query details for.")
+        console.log(
+          `\nNo animals of diersoort ${dierSoort} found on this UBN. Try another diersoort code.`,
+        )
       }
     }
   } finally {
