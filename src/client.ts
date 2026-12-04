@@ -20,6 +20,9 @@ import type {
   RaadplegenLandenJsonResponse,
   RaadplegenDiersoortenJsonResponse,
   RaadplegenDomeinenJsonResponse,
+  RdplgnMEUBNWaarvoorGemachtigdOptions,
+  RdplgnMEUBNWaarvoorGemachtigdJsonResponse,
+  RdplgnMEUBNWaarvoorGemachtigdResponse,
   RdplnHoudersWaarvoorGemachtigdOptions,
   RdplnHoudersWaarvoorGemachtigdJsonResponse,
   RdplnHoudersWaarvoorGemachtigdResponse,
@@ -40,6 +43,7 @@ import {
   buildRaadplegenDiersoortenRequest,
   buildRaadplegenDomeinenRequest,
   buildRdplnHoudersWaarvoorGemachtigdRequest,
+  buildRdplgnMEUBNWaarvoorGemachtigdRequest,
 } from "./soap/builder"
 import { transformBedrijfspercelenToGeoJSON } from "./transformers/bedrijfspercelen"
 import { transformRegelingspercelenMestToGeoJSON } from "./transformers/regelingspercelen-mest"
@@ -56,7 +60,10 @@ import {
   transformRaadplegenHaarkleuren,
   transformRaadplegenLanden,
 } from "./transformers/referentie"
-import { transformRdplnHoudersWaarvoorGemachtigd } from "./transformers/machtigingen"
+import {
+  transformRdplgnMEUBNWaarvoorGemachtigd,
+  transformRdplnHoudersWaarvoorGemachtigd,
+} from "./transformers/machtigingen"
 
 // Default Endpoints for different environments
 const ENDPOINTS = {
@@ -104,6 +111,8 @@ const EHERKENNING_SCOPES = {
  *   `'raadplegenDomeinen'`: Retrieve I&R code lists (BMS/I&R ReferentieWS).
  * - `'rdplnHoudersWaarvoorGemachtigd'`: Retrieve the houders that authorised you, e.g. the
  *   relatienummer of the houder of a UBN (BMS/I&R MachtigingenWS).
+ * - `'rdplgnMEUBNWaarvoorGemachtigd'`: Retrieve meldingeenheden (UBNs) with their houder and
+ *   diersoorten, e.g. from a KvK number (BMS/I&R MachtigingenWS).
  */
 export type RvoService =
   | "opvragenBedrijfspercelen"
@@ -117,6 +126,7 @@ export type RvoService =
   | "raadplegenDiersoorten"
   | "raadplegenDomeinen"
   | "rdplnHoudersWaarvoorGemachtigd"
+  | "rdplgnMEUBNWaarvoorGemachtigd"
 
 const SERVICE_SCOPES: Record<RvoService, string> = {
   opvragenBedrijfspercelen: "RVO-WS.GEO.bp.lezen",
@@ -132,6 +142,7 @@ const SERVICE_SCOPES: Record<RvoService, string> = {
   raadplegenDomeinen: "RVO-WS.IenR.Raadplegen",
   // Not documented by RVO for MachtigingenWS; assumed to be the same as DierenWS
   rdplnHoudersWaarvoorGemachtigd: "RVO-WS.IenR.Raadplegen",
+  rdplgnMEUBNWaarvoorGemachtigd: "RVO-WS.IenR.Raadplegen",
 }
 
 /**
@@ -660,6 +671,45 @@ export class RvoClient {
       buildRdplnHoudersWaarvoorGemachtigdRequest(params),
       outputFormat,
       transformRdplnHoudersWaarvoorGemachtigd,
+      undefined,
+      this.getBmsMachtigingenEndpoint(),
+    )
+  }
+
+  /**
+   * Calls the `rdplgnMEUBNWaarvoorGemachtigd` SOAP service
+   * (BMS/I&R MachtigingenWS, "Raadplegen Meldingeenheden (waarvoor Gemachtigd)").
+   * Retrieves meldingeenheden (UBNs) with their address, houder and diersoorten, and optionally
+   * stal, beheerder and deelnemer data.
+   *
+   * Use it to find what DierenWS needs from a KvK number:
+   * `{ selHouderIdAlternatief: kvk, selHouderIdAlternatiefType: "KVK" }` returns each UBN
+   * (`MEnummer`) with `relatienummerHouder` and the `diersoortgegevens`.
+   *
+   * @param options Selection criteria and output options.
+   * @returns A promise resolving to the raw XML (`'xml'`), the cleaned JSON (`'json'`) or the parsed xml2js object.
+   * @throws RvoSoapFaultError if RVO responds with a SOAP fault.
+   * @throws RvoVerwerkingsresultaatError with `outputFormat: 'json'` if RVO reports a blocking
+   * error, e.g. when the user is not authorised for the selection.
+   */
+  public rdplgnMEUBNWaarvoorGemachtigd(
+    options: RdplgnMEUBNWaarvoorGemachtigdOptions & { outputFormat: "json" },
+  ): Promise<RdplgnMEUBNWaarvoorGemachtigdJsonResponse>
+  public rdplgnMEUBNWaarvoorGemachtigd(
+    options: RdplgnMEUBNWaarvoorGemachtigdOptions & { outputFormat: "xml" },
+  ): Promise<string>
+  public rdplgnMEUBNWaarvoorGemachtigd(
+    options: RdplgnMEUBNWaarvoorGemachtigdOptions,
+  ): Promise<RdplgnMEUBNWaarvoorGemachtigdResponse>
+  public async rdplgnMEUBNWaarvoorGemachtigd(
+    options: RdplgnMEUBNWaarvoorGemachtigdOptions,
+  ): Promise<RdplgnMEUBNWaarvoorGemachtigdResponse> {
+    this.validateAuth()
+    const { outputFormat, ...params } = options
+    return this.executeSoapRequest<RdplgnMEUBNWaarvoorGemachtigdResponse>(
+      buildRdplgnMEUBNWaarvoorGemachtigdRequest(params),
+      outputFormat,
+      transformRdplgnMEUBNWaarvoorGemachtigd,
       undefined,
       this.getBmsMachtigingenEndpoint(),
     )

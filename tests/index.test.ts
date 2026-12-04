@@ -989,18 +989,21 @@ describe("RvoClient (Acceptance Environment)", () => {
 
   describe("MachtigingenWS (I&R)", () => {
     /** Wraps a response body in a SOAP envelope, as I&R MachtigingenWS sends it. */
-    function soap(body: string): string {
-      return `<?xml version="1.0"?><soapenv:Envelope xmlns:soapenv="http://schemas.xmlsoap.org/soap/envelope/"><soapenv:Body><rdplnHoudersWaarvoorGemachtigdResponse xmlns="http://www.ienr.org/schemas/types/machtigingen_v3_0">${body}</rdplnHoudersWaarvoorGemachtigdResponse></soapenv:Body></soapenv:Envelope>`
+    function soap(body: string, response: string): string {
+      return `<?xml version="1.0"?><soapenv:Envelope xmlns:soapenv="http://schemas.xmlsoap.org/soap/envelope/"><soapenv:Body><${response} xmlns="http://www.ienr.org/schemas/types/machtigingen_v3_0">${body}</${response}></soapenv:Body></soapenv:Envelope>`
     }
 
     /** Mocks fetch with a MachtigingenWS response and returns the mock. */
-    function mockMachtigingenResponse(body: string): ReturnType<typeof vi.mocked<typeof fetch>> {
+    function mockMachtigingenResponse(
+      body: string,
+      response = "rdplnHoudersWaarvoorGemachtigdResponse",
+    ): ReturnType<typeof vi.mocked<typeof fetch>> {
       const mockFetch = vi.mocked(global.fetch)
       mockFetch.mockReset()
       mockFetch.mockResolvedValue({
         ok: true,
         status: 200,
-        text: async () => soap(body),
+        text: async () => soap(body, response),
       } as unknown as Response)
       return mockFetch
     }
@@ -1080,6 +1083,39 @@ describe("RvoClient (Acceptance Environment)", () => {
           outputFormat: "json",
         }),
       ).rejects.toThrow(RvoVerwerkingsresultaatError)
+    })
+
+    it("should look up the UBNs, houder and diersoorten of a KvK number", async () => {
+      const client = new RvoClient({
+        authMode: "ABA",
+        environment: "acceptance",
+        clientName: TVS_CLIENT_NAME!,
+        aba: { username: "ienr-user", password: "ienr-pass" },
+      })
+      const mockFetch = mockMachtigingenResponse(
+        "<requestID>1</requestID><verwerkingsresultaat><succesIndicator>J</succesIndicator></verwerkingsresultaat><meldingeenheidgegevens><MEnummer>1234</MEnummer><relatienummerHouder>100000001</relatienummerHouder><diersoortgegevens><dierSoort>1</dierSoort></diersoortgegevens></meldingeenheidgegevens>",
+        "rdplgnMEUBNWaarvoorGemachtigdResponse",
+      )
+
+      const result = await client.rdplgnMEUBNWaarvoorGemachtigd({
+        selHouderIdAlternatief: "12345678",
+        selHouderIdAlternatiefType: "KVK",
+        outputFormat: "json",
+      })
+
+      const [url, init] = mockFetch.mock.calls[0]
+      const headers = init?.headers as Record<string, string>
+      expect(url).toBe("https://dbrbms-acc.agro.nl/ienrservice_air1/services/MachtigingenWS")
+      expect(headers["Authorization"]).toBe(
+        `Basic ${Buffer.from("ienr-user:ienr-pass").toString("base64")}`,
+      )
+      expect(init?.body as string).toContain("<mtg:rdplgnMEUBNWaarvoorGemachtigd>")
+      expect(init?.body as string).toContain("<mtg:selHouderIdAlternatiefType>KVK<")
+      expect(result.meldingeenheidgegevens).toHaveLength(1)
+      const [me] = result.meldingeenheidgegevens
+      expect(me.MEnummer).toBe("1234")
+      expect(me.relatienummerHouder).toBe("100000001")
+      expect(me.diersoortgegevens.map((d) => d.dierSoort)).toEqual(["1"])
     })
   })
 })

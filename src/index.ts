@@ -24,9 +24,11 @@ export {
   buildRaadplegenDiersoortenRequest,
   buildRaadplegenDomeinenRequest,
   buildRdplnHoudersWaarvoorGemachtigdRequest,
+  buildRdplgnMEUBNWaarvoorGemachtigdRequest,
   type SoapRequestParams,
   type RegelingspercelenMestRequestParams,
   type RaadplegenDierenRequestParams,
   type RaadplegenDierDetailsRequestParams,
   type RdplnHoudersWaarvoorGemachtigdRequestParams,
+  type RdplgnMEUBNWaarvoorGemachtigdRequestParams,
 } from "./soap/builder"

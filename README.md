@@ -32,6 +32,7 @@ Before using this package, ensure you have completed the following steps with RV
   - `raadplegenDierDetails`: Retrieve extensive details for an individual animal (BMS/I&R DierenWS).
   - `raadplegenHaarkleuren`, `raadplegenLanden`, `raadplegenDiersoorten`, `raadplegenDomeinen`: Retrieve the I&R code lists (BMS/I&R ReferentieWS).
   - `rdplnHoudersWaarvoorGemachtigd`: Retrieve the houders (farmers) that authorised you, e.g. to find the relatienummer of the houder of a UBN (BMS/I&R MachtigingenWS).
+  - `rdplgnMEUBNWaarvoorGemachtigd`: Retrieve the meldingeenheden (UBNs) you are authorised for, e.g. to find the UBNs of a KvK number with their houder and diersoorten (BMS/I&R MachtigingenWS).
 - **Environment Handling**: Built-in support for `acceptance` and `production` environments with automatic endpoint selection.
 - **Type Safety**: Written in TypeScript with full type definitions.
 - **SOAP Integration**: Automates XML request building and response parsing for RVO's SOAP services.
@@ -313,6 +314,37 @@ const dieren = await client.raadplegenDieren({
 - A UBN or houder that did not authorise you gives `RvoVerwerkingsresultaatError` `IRD-00213: U bent niet gemachtigd door deze houder`.
 - The response contains the name and address of each houder. For sole traders that is personal data, so only keep what you need.
 - It uses the same account and authentication as DierenWS. RVO does not document a TVS scope for MachtigingenWS: the client requests `RVO-WS.IenR.Raadplegen`.
+
+If you only know the KvK number (or postcode and huisnummer) of a farm, find its UBNs with "Raadplegen Meldingeenheden (waarvoor Gemachtigd)". Each meldingeenheid comes with the relatienummer of its houder and the diersoorten kept there, which is all DierenWS needs:
+
+```typescript
+const { meldingeenheidgegevens } = await client.rdplgnMEUBNWaarvoorGemachtigd({
+  selHouderIdAlternatief: "KVK_NUMBER",
+  selHouderIdAlternatiefType: "KVK",
+  outputFormat: "json",
+})
+
+for (const me of meldingeenheidgegevens) {
+  // Skip UBNs that have ended
+  if (!me.MEnummer || !me.relatienummerHouder || me.datumEindeME) continue
+  for (const { dierSoort, datumEinde } of me.diersoortgegevens) {
+    if (!dierSoort || datumEinde) continue
+    const { dieren } = await client.raadplegenDieren({
+      selRelatienummerHouder: me.relatienummerHouder,
+      selMeldingeenheid: me.MEnummer,
+      selDierSoort: dierSoort,
+      outputFormat: "json",
+    })
+    console.log(me.MEnummer, dierSoort, dieren.length)
+  }
+}
+```
+
+- A houder can have several UBNs, so expect more than one meldingeenheid per KvK number. Ended UBNs (`datumEindeME`) and diersoorten (`datumEinde`) can be in the list too.
+- Other criteria: `selRelatienummerHouder`, `selMeldingeenheid`, `selPostcodePlaatscodeME` + `selPostcodeLettercodeME` + `selHuisnummerME`, `selPlaatsnaamME`, `selDierSoort` (a code or an array of codes) and `selPeildatum`. Set `indStalGegevens`, `indBeheerderGegevens`, `indDeelnemerGegevens` or `indPubliekeTaak` to `"J"` to include those details. All lists (`diersoortgegevens`, `stalgegevens` with `stalkenmerken`, `beheerdergegevens`, `betrokkenHouderGegevens`) are always arrays.
+- The UBN field is `MEnummer`, as in the XSD and in what RVO returns; the berichtenboek writes `MENummer`.
+- A KvK number that RVO does not link to a UBN you are authorised for gives `RvoVerwerkingsresultaatError` `IRM-00144`, a houder that did not authorise you `IRD-00213`.
+- The response contains names, addresses and coordinates. For sole traders that is personal data, so only keep what you need.
 
 ### ABA Authentication
 

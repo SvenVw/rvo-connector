@@ -1273,10 +1273,12 @@ export interface RdplnHoudersWaarvoorGemachtigdOptions {
   outputFormat?: "xml" | "json"
 }
 
-/** Agreement (overeenkomst) a machtiging is based on. */
+/** Agreement (overeenkomst) a machtiging is based on. Dates are `DD-MM-YYYY`. */
 export interface IenrOvereenkomst extends IenrRecord {
   code?: IenrValue
   korteOmschrijving?: IenrValue
+  beginDatum?: IenrValue
+  eindDatum?: IenrValue
 }
 
 /** A machtiging of a houder. Dates are `DD-MM-YYYY`. */
@@ -1323,3 +1325,189 @@ export type RdplnHoudersWaarvoorGemachtigdResponse =
   | string
   | IenrXmlResponse
   | RdplnHoudersWaarvoorGemachtigdJsonResponse
+
+/**
+ * Options for the `rdplgnMEUBNWaarvoorGemachtigd` SOAP service
+ * (BMS/I&R MachtigingenWS, "Raadplegen Meldingeenheden (waarvoor Gemachtigd)").
+ *
+ * Returns meldingeenheden (UBNs) with their houder and diersoorten. Use it to find the UBNs,
+ * relatienummer and diersoorten of a houder from a KvK number, as DierenWS needs them:
+ * `{ selHouderIdAlternatief: kvk, selHouderIdAlternatiefType: "KVK" }`.
+ *
+ * Non-public data (houder, stal and beheerder data) is only returned for the houder itself and
+ * gemachtigden. Other users can only search on one location (a UBN, or postcode/huisnummer) and
+ * get the public data. Other searches give an error that the user is not authorised.
+ * See Berichtenboek I&R 3.0.7, chapter 7.
+ */
+export interface RdplgnMEUBNWaarvoorGemachtigdOptions {
+  /** Relatienummer of the houder. */
+  selRelatienummerHouder?: string
+  /** A KvK number, UBN or another registration number instead of the relatienummer; set `selHouderIdAlternatiefType` with it. */
+  selHouderIdAlternatief?: string
+  /**
+   * What `selHouderIdAlternatief` holds: `"KVK"`, `"UBN"` or a code from domain
+   * `IRM_TYPE_REGISTRATIENUMMER_VBD`, e.g. `"DIG"` (diergeneeskunderegister).
+   */
+  selHouderIdAlternatiefType?: string
+  /** Name of the houder. Not supported by RVO (Berichtenboek I&R 3.0.7). */
+  selNaamHouder?: string
+  /** Meldingeenheid (UBN). */
+  selMeldingeenheid?: string
+  /** Digits of the postcode of the meldingeenheid, e.g. `"6708"`. Requires `selHuisnummerME` for one location. */
+  selPostcodePlaatscodeME?: string
+  /** Letters of the postcode of the meldingeenheid, e.g. `"PW"`. */
+  selPostcodeLettercodeME?: string
+  /** Huisnummer of the meldingeenheid. */
+  selHuisnummerME?: string
+  /** Plaatsnaam of the meldingeenheid; a wildcard is added from 6 characters. */
+  selPlaatsnaamME?: string
+  /** Type of bedrijfsvestiging (domain `IRM_TYPE_BEDRIJFSVESTIGING_BVG`); `"PA"` searches the chipperregister. */
+  selTypeBedrijfsvestiging?: string
+  /** Only meldingeenheden with (one of) these diersoorten, e.g. `"1"` or `["1", "3"]`. */
+  selDierSoort?: string | string[]
+  /** Start of the period (`DD-MM-YYYY`) for the diersoorten, stal and beheerder data. Defaults to the system date. */
+  selPeildatum?: string
+  /** End of the period (`DD-MM-YYYY`). Defaults to the system date. */
+  selPeildatumHoog?: string
+  /** `"J"` includes the stalgegevens. */
+  indStalGegevens?: IenrJaNee
+  /** `"J"` includes the beheerdergegevens. */
+  indBeheerderGegevens?: IenrJaNee
+  /** `"J"` includes the betrokken houders (deelnemers), for the chipperregister. */
+  indDeelnemerGegevens?: IenrJaNee
+  /** `"J"` for organisations with a public task. */
+  indPubliekeTaak?: IenrJaNee
+  /** Maximum number of meldingeenheden to return. RVO stops and returns a warning when more are found. */
+  aantal?: number
+  /**
+   * Output format for the response.
+   * - `'xml'`: Returns the raw SOAP XML response as a string.
+   * - `'json'`: Returns a cleaned {@link RdplgnMEUBNWaarvoorGemachtigdJsonResponse}.
+   * - omitted: Returns the parsed xml2js object.
+   */
+  outputFormat?: "xml" | "json"
+}
+
+/** A diersoort registered on a meldingeenheid. Dates are `DD-MM-YYYY`. */
+export interface IenrDiersoortgegevens extends IenrRecord {
+  meldingeenheidProductiedoelId?: IenrValue
+  /** Diersoort code, to use as `selDierSoort` in DierenWS. */
+  dierSoort?: IenrValue
+  productiedoel?: IenrValue
+  registratienummerInrichting?: IenrValue
+  datumIngang?: IenrValue
+  datumEinde?: IenrValue
+}
+
+/** Stalkenmerken of a stal. Dates are `DD-MM-YYYY`. */
+export interface IenrStalkenmerk extends IenrRecord {
+  stalkenmerkenId?: IenrValue
+  stalnummer?: IenrValue
+  meldingeenheidProductiedoelId?: IenrValue
+  houderijvorm?: IenrValue
+  bijzonderhedenHouderijvorm?: IenrValue
+  maximaalToegestaneCapaciteitAantal?: IenrValue
+  maximaalToegestaneCapaciteitCategorie?: IenrValue
+  oppervlakteOpgegeven?: IenrValue
+  toelichtingOppervlakteOpgegeven?: IenrValue
+  oppervlakteGeconstateerd?: IenrValue
+  toelichtingOppervlakteGeconstateerd?: IenrValue
+  datumVerbouwing?: IenrValue
+  datumIngang?: IenrValue
+  datumEinde?: IenrValue
+}
+
+/** A stal of a meldingeenheid (with `indStalGegevens: "J"`). Dates are `DD-MM-YYYY`. */
+export interface IenrStalgegevens extends IenrRecord {
+  stalId?: IenrValue
+  pandIdBAG?: IenrValue
+  stalBouwjaar?: IenrValue
+  datumEinde?: IenrValue
+  stalkenmerken: IenrStalkenmerk[]
+}
+
+/** Address of a beheerder (`adresType` in `machtigingen_v3_0.xsd`). */
+export interface IenrAdres extends IenrRecord {
+  straatnaam?: IenrValue
+  huisnummer?: IenrValue
+  huisnummerToevoeging?: IenrValue
+  plaatsnaam?: IenrValue
+  landcode?: IenrValue
+  postcodeBuitenlands?: IenrValue
+  postcode?: (IenrRecord & { plaatsCode?: IenrValue; lettercode?: IenrValue }) | null
+}
+
+/** A beheerder of a meldingeenheid (with `indBeheerderGegevens: "J"`). Dates are `DD-MM-YYYY`. */
+export interface IenrBeheerdergegevens extends IenrRecord {
+  beheerderId?: IenrValue
+  relatienummerBeheerder?: IenrValue
+  naam?: IenrValue
+  adres?: IenrAdres | null
+  geboortedatum?: IenrValue
+  datumIngang?: IenrValue
+  datumEinde?: IenrValue
+}
+
+/** A betrokken houder (deelnemer), e.g. a chipper on a praktijkadres. Dates are `DD-MM-YYYY`. */
+export interface IenrBetrokkenHouder extends IenrRecord {
+  betrokkenheidId?: IenrValue
+  typeBetrokkenheid?: IenrValue
+  registratienummer?: IenrValue
+  typeRegistratienummer?: IenrValue
+  datumIngang?: IenrValue
+  datumEinde?: IenrValue
+  relatienummerHouder?: IenrValue
+  naamHouder?: IenrValue
+  aanspreektitelBeroepsgroep?: IenrValue
+  beperking?: IenrValue
+}
+
+/**
+ * A meldingeenheid (UBN) with its houder (`meldingeenheidgegevensType` in
+ * `machtigingen_v3_0.xsd`). Contains names and addresses: personal data for sole traders, so
+ * only keep what you need. Dates are `DD-MM-YYYY`.
+ */
+export interface IenrMeldingeenheidgegevens extends IenrRecord {
+  /** The UBN, to use as `selMeldingeenheid` in DierenWS. */
+  MEnummer?: IenrValue
+  adresOmsME?: IenrValue
+  postcodeME?: IenrValue
+  plaatsnaamME?: IenrValue
+  /** Set if the meldingeenheid has ended. */
+  datumEindeME?: IenrValue
+  /** RD New (EPSG:28992) x coordinate. */
+  xCoordinaat?: IenrValue
+  /** RD New (EPSG:28992) y coordinate. */
+  yCoordinaat?: IenrValue
+  pandIdBag?: IenrValue
+  typeBedrijfsvestiging?: IenrValue
+  /** Relatienummer of the houder, to use as `selRelatienummerHouder` in DierenWS. */
+  relatienummerHouder?: IenrValue
+  naamHouder?: IenrValue
+  kvknummerHouder?: IenrValue
+  datumIngangVerantwHouder?: IenrValue
+  datumEindeVerantwHouder?: IenrValue
+  /** Set (without `datumEindeME`) when a bedrijfsoverdracht still has to be reported. */
+  datumInactiefHouder?: IenrValue
+  diersoortgegevens: IenrDiersoortgegevens[]
+  stalgegevens: IenrStalgegevens[]
+  beheerdergegevens: IenrBeheerdergegevens[]
+  betrokkenHouderGegevens: IenrBetrokkenHouder[]
+}
+
+/** Cleaned JSON response of `rdplgnMEUBNWaarvoorGemachtigd` (`outputFormat: 'json'`). */
+export interface RdplgnMEUBNWaarvoorGemachtigdJsonResponse extends IenrRecord {
+  requestID?: IenrValue
+  verwerkingsresultaat?: IenrVerwerkingsresultaat
+  /** The meldingeenheden found; empty if none match. */
+  meldingeenheidgegevens: IenrMeldingeenheidgegevens[]
+}
+
+/**
+ * Response of `rdplgnMEUBNWaarvoorGemachtigd`: the raw XML string (`'xml'`), the parsed xml2js
+ * object (no `outputFormat`) or the cleaned JSON (`'json'`).
+ */
+export type RdplgnMEUBNWaarvoorGemachtigdResponse =
+  | string
+  | IenrXmlResponse
+  | RdplgnMEUBNWaarvoorGemachtigdJsonResponse

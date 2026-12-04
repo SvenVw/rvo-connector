@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto"
 import type {
   RaadplegenDierDetailsOptions,
   RaadplegenDierenOptions,
+  RdplgnMEUBNWaarvoorGemachtigdOptions,
   RdplnHoudersWaarvoorGemachtigdOptions,
 } from "../types"
 
@@ -361,7 +362,8 @@ const MACHTIGINGEN_NAMESPACE: IenrNamespace = {
  * @param namespace The schema namespace of the webservice.
  * @param operation The request element name, e.g. `raadplegenDieren`.
  * @param fields The request fields in XSD order.
- * @param params The values; empty and undefined values are left out.
+ * @param params The values; empty and undefined values are left out. An array value (a field
+ * with `maxOccurs="unbounded"`) is written as one element per item.
  * @returns The complete SOAP XML string.
  */
 function buildIenrRequest<TParams extends object>(
@@ -373,14 +375,19 @@ function buildIenrRequest<TParams extends object>(
   const { prefix } = namespace
   // requestID is CHAR 20
   const requestId = randomUUID().replaceAll("-", "").slice(0, 20)
-  const values = params as Partial<Record<keyof TParams & string, string | number>>
+  const values = params as Partial<
+    Record<keyof TParams & string, string | number | readonly string[]>
+  >
 
   let bodyXml = `    <${prefix}:${operation}>
       <${prefix}:requestID>${requestId}</${prefix}:requestID>`
   for (const field of fields) {
     const value = values[field]
-    if (value === undefined || value === null || value === "") continue
-    bodyXml += `\n      <${prefix}:${field}>${escapeXml(String(value))}</${prefix}:${field}>`
+    const items = Array.isArray(value) ? value : [value]
+    for (const item of items) {
+      if (item === undefined || item === null || item === "") continue
+      bodyXml += `\n      <${prefix}:${field}>${escapeXml(String(item))}</${prefix}:${field}>`
+    }
   }
   bodyXml += `\n    </${prefix}:${operation}>`
 
@@ -528,6 +535,59 @@ export function buildRdplnHoudersWaarvoorGemachtigdRequest(
     MACHTIGINGEN_NAMESPACE,
     "rdplnHoudersWaarvoorGemachtigd",
     RDPLN_HOUDERS_WAARVOOR_GEMACHTIGD_FIELDS,
+    params,
+  )
+}
+
+/**
+ * Parameters for the `rdplgnMEUBNWaarvoorGemachtigd` request (BMS/I&R MachtigingenWS).
+ * Same selection fields as {@link RdplgnMEUBNWaarvoorGemachtigdOptions}.
+ */
+export type RdplgnMEUBNWaarvoorGemachtigdRequestParams = Omit<
+  RdplgnMEUBNWaarvoorGemachtigdOptions,
+  "outputFormat"
+>
+
+/**
+ * Request fields of `rdplgnMEUBNWaarvoorGemachtigd`, in the order of the
+ * `rdplnMEUBNWaarvoorGemachtigdRequestType` sequence in `machtigingen_v3_0.xsd`.
+ */
+const RDPLGN_ME_UBN_WAARVOOR_GEMACHTIGD_FIELDS = [
+  "selRelatienummerHouder",
+  "selHouderIdAlternatief",
+  "selHouderIdAlternatiefType",
+  "selNaamHouder",
+  "selMeldingeenheid",
+  "selPostcodePlaatscodeME",
+  "selPostcodeLettercodeME",
+  "selHuisnummerME",
+  "selPlaatsnaamME",
+  "selTypeBedrijfsvestiging",
+  "selDierSoort",
+  "selPeildatum",
+  "selPeildatumHoog",
+  "indStalGegevens",
+  "indBeheerderGegevens",
+  "indDeelnemerGegevens",
+  "indPubliekeTaak",
+  "aantal",
+] as const satisfies readonly (keyof RdplgnMEUBNWaarvoorGemachtigdRequestParams)[]
+
+/**
+ * Constructs the SOAP XML string for the `rdplgnMEUBNWaarvoorGemachtigd` request
+ * (BMS/I&R MachtigingenWS).
+ *
+ * @param params The selection criteria.
+ * @returns The complete SOAP XML string.
+ * @internal
+ */
+export function buildRdplgnMEUBNWaarvoorGemachtigdRequest(
+  params: RdplgnMEUBNWaarvoorGemachtigdRequestParams,
+): string {
+  return buildIenrRequest(
+    MACHTIGINGEN_NAMESPACE,
+    "rdplgnMEUBNWaarvoorGemachtigd",
+    RDPLGN_ME_UBN_WAARVOOR_GEMACHTIGD_FIELDS,
     params,
   )
 }
