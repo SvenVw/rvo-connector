@@ -790,7 +790,10 @@ export interface RaadplegenDierenOptions {
  *
  * Empty `indVerblijfplaatsen`, `indVlaggen` and `indNakomelingen` count as `"J"`. Without
  * `selRelatienummerHouder`, set `indNakomelingen: "N"`, otherwise RVO returns IRD-01546.
- * See Berichtenboek I&R 3.0.7, chapter 6.
+ * `indNakomelingen: "J"` also needs `indVerblijfplaatsen` or `indVlaggen` set to `"J"` (or
+ * empty): with both `"N"`, RVO answers IRD-01368 ("Het moederdier valt op de datum niet onder
+ * verzorging van de houder"), even for a cow that is on the UBN (seen on acceptance, not
+ * documented). See Berichtenboek I&R 3.0.7, chapter 6.
  */
 export interface RaadplegenDierDetailsOptions {
   /**
@@ -817,7 +820,11 @@ export interface RaadplegenDierDetailsOptions {
   indBuitenlandseVerblijven?: IenrJaNee
   /** `"J"` includes flags (vlaggen) (default `J` when empty). */
   indVlaggen?: IenrJaNee
-  /** `"J"` includes offspring (nakomelingen) (default `J` when empty; requires `selRelatienummerHouder`). */
+  /**
+   * `"J"` includes offspring (nakomelingen) (default `J` when empty; requires
+   * `selRelatienummerHouder`). Also set `indVerblijfplaatsen` or `indVlaggen` to `"J"`: with
+   * both `"N"`, RVO answers IRD-01368.
+   */
   indNakomelingen?: IenrJaNee
   /** `"J"` includes passport data (default `N`). */
   indPaspoorten?: IenrJaNee
