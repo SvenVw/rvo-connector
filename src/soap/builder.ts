@@ -1,4 +1,10 @@
 import { randomUUID } from "node:crypto"
+import type {
+  RaadplegenDierDetailsOptions,
+  RaadplegenDierenOptions,
+  RdplgnMEUBNWaarvoorGemachtigdOptions,
+  RdplnHoudersWaarvoorGemachtigdOptions,
+} from "../types"
 
 /**
  * Escapes special characters in a string for use in XML.
@@ -265,4 +271,323 @@ export function buildRegelingspercelenGLBRequest(
     requestName: "OpvragenRegelingspercelenGLBRequest",
     messageType: "CRPRQRG",
   })
+}
+
+/**
+ * Parameters for the `raadplegenDieren` request (BMS/I&R DierenWS).
+ * Same selection fields as {@link RaadplegenDierenOptions}.
+ */
+export type RaadplegenDierenRequestParams = Omit<
+  RaadplegenDierenOptions,
+  "outputFormat" | "enrichResponse"
+>
+
+/**
+ * Parameters for the `raadplegenDierDetails` request (BMS/I&R DierenWS).
+ * Same selection fields as {@link RaadplegenDierDetailsOptions}.
+ */
+export type RaadplegenDierDetailsRequestParams = Omit<
+  RaadplegenDierDetailsOptions,
+  "outputFormat" | "enrichResponse"
+>
+
+/** Request fields of `raadplegenDieren`, in the order of the `dierenRequestType` sequence in `dieren_v3_0.xsd`. */
+const RAADPLEGEN_DIEREN_FIELDS = [
+  "selDierSoort",
+  "selDierLandcode",
+  "selDierLevensnummer",
+  "selRelatienummerHouder",
+  "selMeldingeenheid",
+  "selDierOorspronkelijkeID",
+  "selPeilDatum",
+  "selPeilDatumHoog",
+  "selDierWerknummer",
+  "selDierWerknummerHoog",
+  "selMoederLandcode",
+  "selMoederLevensnummer",
+  "selGeboorteDatumLaag",
+  "selGeboorteDatumHoog",
+  "selDierGeslacht",
+  "selVlagsoortCodeReden",
+  "indDierMetVlagOverslaan",
+  "indExportwaardigheid",
+  "selCodeExportwaardigheid",
+  "aantal",
+] as const satisfies readonly (keyof RaadplegenDierenRequestParams)[]
+
+/** Request fields of `raadplegenDierDetails`, in the order of the `dierDetailsRequestType` sequence in `dieren_v3_0.xsd`. */
+const RAADPLEGEN_DIER_DETAILS_FIELDS = [
+  "selRelatienummerHouder",
+  "selMeldingeenheid",
+  "selDierLandcode",
+  "selDierLevensnummer",
+  "selDierWerknummer",
+  "selDierSoort",
+  "selNummerGezondheidscertificaat",
+  "indVerblijfplaatsen",
+  "indBuitenlandseVerblijven",
+  "indVlaggen",
+  "indNakomelingen",
+  "indPaspoorten",
+  "indMerken",
+  "indRegistratiesEnInstanties",
+  "indAndereDatabases",
+  "indExportwaardigheid",
+  "selCodeExportwaardigheid",
+  "aantal",
+] as const satisfies readonly (keyof RaadplegenDierDetailsRequestParams)[]
+
+/** Namespace prefix and URI of an I&R webservice schema. */
+interface IenrNamespace {
+  prefix: string
+  uri: string
+}
+
+const DIEREN_NAMESPACE: IenrNamespace = {
+  prefix: "dier",
+  uri: "http://www.ienr.org/schemas/types/dieren_v3_0",
+}
+
+const MACHTIGINGEN_NAMESPACE: IenrNamespace = {
+  prefix: "mtg",
+  uri: "http://www.ienr.org/schemas/types/machtigingen_v3_0",
+}
+
+/**
+ * Builds an I&R (DierenWS, MachtigingenWS) SOAP request.
+ *
+ * Authentication is not part of the envelope: I&R uses HTTP Basic auth for ABA and a
+ * Bearer token for TVS (Berichtenboek I&R 3.0.7, §2.3.2), both set as HTTP headers.
+ *
+ * @param namespace The schema namespace of the webservice.
+ * @param operation The request element name, e.g. `raadplegenDieren`.
+ * @param fields The request fields in XSD order.
+ * @param params The values; empty and undefined values are left out. An array value (a field
+ * with `maxOccurs="unbounded"`) is written as one element per item.
+ * @returns The complete SOAP XML string.
+ */
+function buildIenrRequest<TParams extends object>(
+  namespace: IenrNamespace,
+  operation: string,
+  fields: readonly (keyof TParams & string)[],
+  params: TParams,
+): string {
+  const { prefix } = namespace
+  // requestID is CHAR 20
+  const requestId = randomUUID().replaceAll("-", "").slice(0, 20)
+  const values = params as Partial<
+    Record<keyof TParams & string, string | number | readonly string[]>
+  >
+
+  let bodyXml = `    <${prefix}:${operation}>
+      <${prefix}:requestID>${requestId}</${prefix}:requestID>`
+  for (const field of fields) {
+    const value = values[field]
+    const items = Array.isArray(value) ? value : [value]
+    for (const item of items) {
+      if (item === undefined || item === null || item === "") continue
+      bodyXml += `\n      <${prefix}:${field}>${escapeXml(String(item))}</${prefix}:${field}>`
+    }
+  }
+  bodyXml += `\n    </${prefix}:${operation}>`
+
+  return `<?xml version="1.0" encoding="utf-8"?>
+<soapenv:Envelope xmlns:soapenv="http://schemas.xmlsoap.org/soap/envelope/" xmlns:${prefix}="${namespace.uri}">
+  <soapenv:Body>
+${bodyXml}
+  </soapenv:Body>
+</soapenv:Envelope>`
+}
+
+/**
+ * Constructs the SOAP XML string for the `raadplegenDieren` request (BMS/I&R DierenWS).
+ *
+ * @param params The selection criteria.
+ * @returns The complete SOAP XML string.
+ * @internal
+ */
+export function buildRaadplegenDierenRequest(params: RaadplegenDierenRequestParams): string {
+  return buildIenrRequest(DIEREN_NAMESPACE, "raadplegenDieren", RAADPLEGEN_DIEREN_FIELDS, params)
+}
+
+/**
+ * Constructs the SOAP XML string for the `raadplegenDierDetails` request (BMS/I&R DierenWS).
+ *
+ * @param params The selection criteria.
+ * @returns The complete SOAP XML string.
+ * @internal
+ */
+export function buildRaadplegenDierDetailsRequest(
+  params: RaadplegenDierDetailsRequestParams,
+): string {
+  return buildIenrRequest(
+    DIEREN_NAMESPACE,
+    "raadplegenDierDetails",
+    RAADPLEGEN_DIER_DETAILS_FIELDS,
+    params,
+  )
+}
+
+/**
+ * Builds a ReferentieWS (`referentie_v3_0`) SOAP request. Like DierenWS, authentication is
+ * sent as HTTP headers, not in the envelope.
+ *
+ * @param operation The request element name, e.g. `raadplegenLanden`.
+ * @param selDomeincode The domain for `raadplegenDomeinen`; left out when undefined.
+ * @returns The complete SOAP XML string.
+ */
+function buildReferentieRequest(operation: string, selDomeincode?: string): string {
+  // requestID is CHAR 20
+  const requestId = randomUUID().replaceAll("-", "").slice(0, 20)
+  const domeinXml =
+    selDomeincode === undefined
+      ? ""
+      : `\n      <ref:selDomeincode>${escapeXml(selDomeincode)}</ref:selDomeincode>`
+
+  return `<?xml version="1.0" encoding="utf-8"?>
+<soapenv:Envelope xmlns:soapenv="http://schemas.xmlsoap.org/soap/envelope/" xmlns:ref="http://www.ienr.org/schemas/types/referentie_v3_0">
+  <soapenv:Body>
+    <ref:${operation}>
+      <ref:requestID>${requestId}</ref:requestID>${domeinXml}
+    </ref:${operation}>
+  </soapenv:Body>
+</soapenv:Envelope>`
+}
+
+/**
+ * Constructs the SOAP XML string for the `raadplegenHaarkleuren` request (BMS/I&R ReferentieWS).
+ *
+ * @returns The complete SOAP XML string.
+ * @internal
+ */
+export function buildRaadplegenHaarkleurenRequest(): string {
+  return buildReferentieRequest("raadplegenHaarkleuren")
+}
+
+/**
+ * Constructs the SOAP XML string for the `raadplegenLanden` request (BMS/I&R ReferentieWS).
+ *
+ * @returns The complete SOAP XML string.
+ * @internal
+ */
+export function buildRaadplegenLandenRequest(): string {
+  return buildReferentieRequest("raadplegenLanden")
+}
+
+/**
+ * Constructs the SOAP XML string for the `raadplegenDiersoorten` request (BMS/I&R ReferentieWS).
+ *
+ * @returns The complete SOAP XML string.
+ * @internal
+ */
+export function buildRaadplegenDiersoortenRequest(): string {
+  return buildReferentieRequest("raadplegenDiersoorten")
+}
+
+/**
+ * Constructs the SOAP XML string for the `raadplegenDomeinen` request (BMS/I&R ReferentieWS).
+ *
+ * @param selDomeincode The domain to query, e.g. `IRD_IND_GESLACHT`.
+ * @returns The complete SOAP XML string.
+ * @internal
+ */
+export function buildRaadplegenDomeinenRequest(selDomeincode: string): string {
+  return buildReferentieRequest("raadplegenDomeinen", selDomeincode)
+}
+
+/**
+ * Parameters for the `rdplnHoudersWaarvoorGemachtigd` request (BMS/I&R MachtigingenWS).
+ * Same selection fields as {@link RdplnHoudersWaarvoorGemachtigdOptions}.
+ */
+export type RdplnHoudersWaarvoorGemachtigdRequestParams = Omit<
+  RdplnHoudersWaarvoorGemachtigdOptions,
+  "outputFormat"
+>
+
+/**
+ * Request fields of `rdplnHoudersWaarvoorGemachtigd`, in the order of the
+ * `rdplnHoudersWaarvoorGemachtigdRequestType` sequence in `machtigingen_v3_0.xsd`.
+ */
+const RDPLN_HOUDERS_WAARVOOR_GEMACHTIGD_FIELDS = [
+  "selNaamHouder",
+  "selPlaatsnaamHouder",
+  "selPostcodePlaatscodeHouder",
+  "selPostcodeLettercodeHouder",
+  "selHuisnummerHouder",
+  "selRelatienummerHouder",
+  "selHouderIdAlternatief",
+  "selHouderIdAlternatiefType",
+  "aantal",
+] as const satisfies readonly (keyof RdplnHoudersWaarvoorGemachtigdRequestParams)[]
+
+/**
+ * Constructs the SOAP XML string for the `rdplnHoudersWaarvoorGemachtigd` request
+ * (BMS/I&R MachtigingenWS).
+ *
+ * @param params The selection criteria. Without any, all houders that authorised the user are requested.
+ * @returns The complete SOAP XML string.
+ * @internal
+ */
+export function buildRdplnHoudersWaarvoorGemachtigdRequest(
+  params: RdplnHoudersWaarvoorGemachtigdRequestParams = {},
+): string {
+  return buildIenrRequest(
+    MACHTIGINGEN_NAMESPACE,
+    "rdplnHoudersWaarvoorGemachtigd",
+    RDPLN_HOUDERS_WAARVOOR_GEMACHTIGD_FIELDS,
+    params,
+  )
+}
+
+/**
+ * Parameters for the `rdplgnMEUBNWaarvoorGemachtigd` request (BMS/I&R MachtigingenWS).
+ * Same selection fields as {@link RdplgnMEUBNWaarvoorGemachtigdOptions}.
+ */
+export type RdplgnMEUBNWaarvoorGemachtigdRequestParams = Omit<
+  RdplgnMEUBNWaarvoorGemachtigdOptions,
+  "outputFormat"
+>
+
+/**
+ * Request fields of `rdplgnMEUBNWaarvoorGemachtigd`, in the order of the
+ * `rdplnMEUBNWaarvoorGemachtigdRequestType` sequence in `machtigingen_v3_0.xsd`.
+ */
+const RDPLGN_ME_UBN_WAARVOOR_GEMACHTIGD_FIELDS = [
+  "selRelatienummerHouder",
+  "selHouderIdAlternatief",
+  "selHouderIdAlternatiefType",
+  "selNaamHouder",
+  "selMeldingeenheid",
+  "selPostcodePlaatscodeME",
+  "selPostcodeLettercodeME",
+  "selHuisnummerME",
+  "selPlaatsnaamME",
+  "selTypeBedrijfsvestiging",
+  "selDierSoort",
+  "selPeildatum",
+  "selPeildatumHoog",
+  "indStalGegevens",
+  "indBeheerderGegevens",
+  "indDeelnemerGegevens",
+  "indPubliekeTaak",
+  "aantal",
+] as const satisfies readonly (keyof RdplgnMEUBNWaarvoorGemachtigdRequestParams)[]
+
+/**
+ * Constructs the SOAP XML string for the `rdplgnMEUBNWaarvoorGemachtigd` request
+ * (BMS/I&R MachtigingenWS).
+ *
+ * @param params The selection criteria.
+ * @returns The complete SOAP XML string.
+ * @internal
+ */
+export function buildRdplgnMEUBNWaarvoorGemachtigdRequest(
+  params: RdplgnMEUBNWaarvoorGemachtigdRequestParams,
+): string {
+  return buildIenrRequest(
+    MACHTIGINGEN_NAMESPACE,
+    "rdplgnMEUBNWaarvoorGemachtigd",
+    RDPLGN_ME_UBN_WAARVOOR_GEMACHTIGD_FIELDS,
+    params,
+  )
 }
