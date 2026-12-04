@@ -694,6 +694,8 @@ export class RvoClient {
    * Requests the code lists for `enrichResponse` from I&R ReferentieWS, in parallel.
    *
    * @returns The labels by code for each list.
+   * @throws Error if a list comes back empty (e.g. RVO changed the response structure), so the
+   * failure is logged and retried like a failed request instead of cached for the client's lifetime.
    */
   private async loadIenrCodelists(): Promise<IenrCodelists> {
     const [diersoorten, geslachten, haarkleuren, landen, redenenEinde] = await Promise.all([
@@ -703,13 +705,21 @@ export class RvoClient {
       this.raadplegenLanden({ outputFormat: "json" }),
       this.raadplegenDomeinen({ selDomeincode: "IRD_CODE_REDEN_EINDE_DIR", outputFormat: "json" }),
     ])
-    return {
+    const codelists = {
       Diersoort: toCodeLabels(diersoorten.diersoorten, "naam"),
       DierGeslacht: toCodeLabels(geslachten.domein, "omschrijving"),
       Haarkleur: toCodeLabels(haarkleuren.haarkleur, "omschrijving"),
       Land: toCodeLabels(landen.land, "naam"),
       RedenEinde: toCodeLabels(redenenEinde.domein, "omschrijving"),
+    } satisfies Required<IenrCodelists>
+
+    const empty = Object.entries(codelists)
+      .filter(([, labels]) => labels.size === 0)
+      .map(([name]) => name)
+    if (empty.length > 0) {
+      throw new Error(`ReferentieWS returned no codes for ${empty.join(", ")}`)
     }
+    return codelists
   }
 
   /**

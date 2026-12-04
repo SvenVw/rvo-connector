@@ -805,8 +805,15 @@ describe("RvoClient (Acceptance Environment)", () => {
       `<raadplegenDierenResponse xmlns="http://www.ienr.org/schemas/types/dieren_v3_0"><verwerkingsresultaat><succesIndicator>J</succesIndicator></verwerkingsresultaat><dieren><dierLandcode>NL</dierLandcode><dierSoort>1</dierSoort><dierGeslacht>V</dierGeslacht><dierHaarkleur>ZB</dierHaarkleur></dieren></raadplegenDierenResponse>`,
     )
 
-    /** Answers DierenWS with `dierenResponse` and ReferentieWS from `referentieResponses`. */
-    function mockIenr(referentieStatus = 200): ReturnType<typeof vi.mocked<typeof fetch>> {
+    /**
+     * Answers DierenWS with `dierenResponse` and ReferentieWS from `referentieResponses`,
+     * with `overrides` replacing single responses.
+     */
+    function mockIenr(
+      referentieStatus = 200,
+      overrides: Record<string, string> = {},
+    ): ReturnType<typeof vi.mocked<typeof fetch>> {
+      const responses = { ...referentieResponses, ...overrides }
       const mockFetch = vi.mocked(global.fetch)
       mockFetch.mockReset()
       mockFetch.mockImplementation(async (url, init) => {
@@ -814,11 +821,10 @@ describe("RvoClient (Acceptance Environment)", () => {
         if (url !== REFERENTIE_URL) {
           return { ok: true, status: 200, text: async () => dierenResponse } as unknown as Response
         }
-        const key = Object.keys(referentieResponses).find((k) =>
+        const key = Object.keys(responses).find((k) =>
           body.includes(k.startsWith("IRD_") ? `>${k}<` : `<ref:${k}>`),
         )
-        const text =
-          referentieStatus === 200 && key ? soap(referentieResponses[key]) : "Service Unavailable"
+        const text = referentieStatus === 200 && key ? soap(responses[key]) : "Service Unavailable"
         return {
           ok: referentieStatus < 400,
           status: referentieStatus,
@@ -929,6 +935,45 @@ describe("RvoClient (Acceptance Environment)", () => {
       })
       expect(mockFetch).toHaveBeenCalledTimes(1)
       expect(warn).toHaveBeenCalledTimes(1)
+
+      // After the retry window: the code lists are requested again
+      clock.mockReturnValue(start + IENR_CODELISTS_RETRY_MS)
+      mockFetch.mockClear()
+      await client.raadplegenDieren({
+        ...dierenOptions,
+        outputFormat: "json",
+        enrichResponse: true,
+      })
+      expect(mockFetch).toHaveBeenCalledTimes(6)
+    })
+
+    it("should treat an empty code list as a failed load, with a warning and a retry", async () => {
+      // A valid SOAP response without the expected response element, e.g. after a change at RVO
+      const mockFetch = mockIenr(200, {
+        raadplegenLanden: `<raadplegenLandenResponseV4 ${NS}><land><code>NL</code><naam>NEDERLAND</naam></land></raadplegenLandenResponseV4>`,
+      })
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
+      const start = Date.now()
+      const clock = vi.spyOn(Date, "now").mockReturnValue(start)
+      onTestFinished(() => {
+        clock.mockRestore()
+        warn.mockRestore()
+      })
+      const client = abaClient()
+
+      const result = await client.raadplegenDieren({
+        ...dierenOptions,
+        outputFormat: "json",
+        enrichResponse: true,
+      })
+
+      // Built-in labels instead of the live ones
+      expect(result.dieren[0].descriptiveValues).toEqual({
+        dierSoort: "Rund",
+        dierGeslacht: "Vrouwelijk",
+      })
+      expect(warn).toHaveBeenCalledTimes(1)
+      expect(warn.mock.calls[0][0]).toContain("ReferentieWS returned no codes for Land")
 
       // After the retry window: the code lists are requested again
       clock.mockReturnValue(start + IENR_CODELISTS_RETRY_MS)
