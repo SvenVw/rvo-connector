@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach, beforeAll } from "vitest"
+import { describe, it, expect, vi, beforeEach, beforeAll, onTestFinished } from "vitest"
 import { RvoClient, RvoSoapFaultError, RvoVerwerkingsresultaatError } from "../src/index"
 import { IENR_CODELISTS_RETRY_MS } from "../src/utils/constants"
 import "dotenv/config"
@@ -899,6 +899,11 @@ describe("RvoClient (Acceptance Environment)", () => {
       // Freeze the clock, so the failure time is exactly `start`
       const start = Date.now()
       const clock = vi.spyOn(Date, "now").mockReturnValue(start)
+      // Restore even when an assertion fails, so the frozen clock does not leak into other tests
+      onTestFinished(() => {
+        clock.mockRestore()
+        warn.mockRestore()
+      })
       const client = abaClient()
 
       const result = await client.raadplegenDieren({
@@ -934,8 +939,6 @@ describe("RvoClient (Acceptance Environment)", () => {
         enrichResponse: true,
       })
       expect(mockFetch).toHaveBeenCalledTimes(6)
-      clock.mockRestore()
-      warn.mockRestore()
     })
   })
 

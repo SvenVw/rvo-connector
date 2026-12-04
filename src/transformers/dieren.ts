@@ -88,24 +88,30 @@ function isJaNeeField(key: string): boolean {
 }
 
 /**
- * Checks whether an xml2js node only carries an `xsi:nil="true"` attribute.
+ * Checks whether an xml2js node carries an `xsi:nil="true"` attribute. Attribute names keep
+ * their prefix, and I&R does not always use `xsi` for the XMLSchema-instance namespace.
  *
  * @param attributes The `$` attributes of the node.
  * @returns True if the element is nil.
  */
 function isNil(attributes: unknown): boolean {
   if (!isRecord(attributes)) return false
-  return attributes["xsi:nil"] === "true" || attributes["nil"] === "true"
+  return Object.entries(attributes).some(
+    ([name, value]) =>
+      (name === "nil" || name.endsWith(":nil")) && (value === "true" || value === "1"),
+  )
 }
 
 /**
  * Normalises a value that may occur once or multiple times to an array.
  *
  * @param value A single value, an array or nothing.
- * @returns The value(s) as an array; empty if the value is absent.
+ * @returns The value(s) as an array; empty if the value is absent or an empty element (`""`).
  */
 export function ensureArray<T>(value: T | T[] | undefined | null): T[] {
-  if (value === undefined || value === null) return []
+  // An empty list element (`<opmerkingen/>`, possibly with only namespace declarations) is
+  // cleaned to "", which is not an item
+  if (value === undefined || value === null || value === "") return []
   if (Array.isArray(value)) return value
   return [value]
 }

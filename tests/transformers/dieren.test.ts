@@ -181,6 +181,31 @@ describe("transformRaadplegenDieren", () => {
     expect(result.dieren[0].naam).toBeNull()
   })
 
+  it("should convert nil elements with another XMLSchema-instance prefix to null", () => {
+    const result = transformRaadplegenDieren(
+      envelope("raadplegenDierenResponse", {
+        dieren: { dierLevensnummer: { _: "1" }, naam: { $: { "ns5:nil": "true" } } },
+      }),
+    )
+
+    expect(result.dieren[0].naam).toBeNull()
+  })
+
+  it("should turn empty list elements into empty arrays", () => {
+    const result = transformRaadplegenDieren(
+      envelope("raadplegenDierenResponse", {
+        verwerkingsresultaat: {
+          succesIndicator: "J",
+          opmerkingen: { $: { "xmlns:ns5": "http://www.ienr.org/schemas/types/algemeen_v3_0" } },
+        },
+        dieren: "",
+      }),
+    )
+
+    expect(result.verwerkingsresultaat?.opmerkingen).toEqual([])
+    expect(result.dieren).toEqual([])
+  })
+
   it("should normalise the verwerkingsresultaat lists", () => {
     const result = transformRaadplegenDieren(
       envelope("raadplegenDierenResponse", {
