@@ -104,6 +104,28 @@ describe("RvoClient (Acceptance Environment)", () => {
       expect(config.body).not.toContain("<UsernameToken>")
     })
 
+    it("should send a SOAP request to the production endpoint", async () => {
+      const client = new RvoClient({
+        authMode: "TVS",
+        environment: "production",
+        clientId: TVS_CLIENT_ID!,
+        clientName: TVS_CLIENT_NAME!,
+        tvs: tvsConfig,
+      })
+      client.setAccessToken("fake-access-token")
+
+      const mockFetch = global.fetch as any
+      mockFetch.mockResolvedValue({
+        ok: true,
+        text: async () => "<xml>response</xml>",
+      })
+
+      await client.opvragenBedrijfspercelen({ farmId: "87654321" })
+
+      const [url] = mockFetch.mock.calls[0]
+      expect(url).toBe("https://edicrop-s.rvo.nl/edicrop/EdiCrop-WebService/v2")
+    })
+
     it("getAuthorizationUrl should return acceptance URL with correct default scopes", () => {
       const client = new RvoClient({
         authMode: "TVS",

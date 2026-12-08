@@ -33,8 +33,8 @@ const ENDPOINTS = {
   production: {
     tvsAuthorize: "https://rd2.toegang.overheid.nl/kvo/authorize",
     tvsToken: "https://rd2.toegang.overheid.nl/kvo/token",
-    ediCropTvs: "https://webapplicaties.agro.nl/edicrop/EdiCrop-WebService/v2",
-    ediCropAba: "https://webapplicaties.agro.nl/edicrop/EdiCropService",
+    ediCropTvs: "https://edicrop-s.rvo.nl/edicrop/EdiCrop-WebService/v2",
+    ediCropAba: "https://edicrop-s.rvo.nl/edicrop/EdiCropService",
   },
 }
 
