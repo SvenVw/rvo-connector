@@ -5,6 +5,16 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.4.2] - 2026-12-08
+
+### Fixed
+
+- Endpoints: EDI-Crop requests now go to the new RVO hosts. RVO moved the EDI-Crop webservices to new URLs and switched the old ones off after 1 December 2026; since then every request to the old hosts failed with `fetch failed` (`ECONNRESET`). The paths are unchanged.
+  - `production`: `webapplicaties.agro.nl` → `edicrop-s.rvo.nl`
+  - `acceptance`: `edicrop-acc.agro.nl` → `edicrop-s-acc.rvo.nl`
+
+  You can still set another host with `ediCropUrl` / `ediCropAbaUrl`.
+
 ## [2.4.1] - 2026-12-03
 
 ### Fixed

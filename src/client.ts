@@ -27,14 +27,14 @@ const ENDPOINTS = {
   acceptance: {
     tvsAuthorize: "https://pp2.toegang.overheid.nl/kvo/authorize",
     tvsToken: "https://pp2.toegang.overheid.nl/kvo/token",
-    ediCropTvs: "https://edicrop-acc.agro.nl/edicrop/EdiCrop-WebService/v2",
-    ediCropAba: "https://edicrop-acc.agro.nl/edicrop/EdiCropService",
+    ediCropTvs: "https://edicrop-s-acc.rvo.nl/edicrop/EdiCrop-WebService/v2",
+    ediCropAba: "https://edicrop-s-acc.rvo.nl/edicrop/EdiCropService",
   },
   production: {
     tvsAuthorize: "https://rd2.toegang.overheid.nl/kvo/authorize",
     tvsToken: "https://rd2.toegang.overheid.nl/kvo/token",
-    ediCropTvs: "https://webapplicaties.agro.nl/edicrop/EdiCrop-WebService/v2",
-    ediCropAba: "https://webapplicaties.agro.nl/edicrop/EdiCropService",
+    ediCropTvs: "https://edicrop-s.rvo.nl/edicrop/EdiCrop-WebService/v2",
+    ediCropAba: "https://edicrop-s.rvo.nl/edicrop/EdiCropService",
   },
 }
 
