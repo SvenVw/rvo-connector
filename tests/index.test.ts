@@ -1,5 +1,6 @@
-import { describe, it, expect, vi, beforeEach, beforeAll } from "vitest"
-import { RvoClient, RvoSoapFaultError } from "../src/index"
+import { describe, it, expect, vi, beforeEach, beforeAll, onTestFinished } from "vitest"
+import { RvoClient, RvoSoapFaultError, RvoVerwerkingsresultaatError } from "../src/index"
+import { IENR_CODELISTS_RETRY_MS } from "../src/utils/constants"
 import "dotenv/config"
 
 global.fetch = vi.fn()
@@ -393,7 +394,7 @@ describe("RvoClient (Acceptance Environment)", () => {
       expect(error).toBeInstanceOf(RvoSoapFaultError)
       expect((error as RvoSoapFaultError).ediCode).toBe("EDI009")
       expect((error as RvoSoapFaultError).httpStatus).toBe(500)
-      expect((error as Error).message).toContain("Farmers should omit `farmId`")
+      expect((error as RvoSoapFaultError).hint).toContain("Farmers should omit `farmId`")
     })
 
     it("should not give the farmId hint when farmId was not sent", async () => {
@@ -403,8 +404,8 @@ describe("RvoClient (Acceptance Environment)", () => {
         .catch((e: unknown) => e)
 
       expect(error).toBeInstanceOf(RvoSoapFaultError)
-      expect((error as Error).message).toContain("RVO denied access (EDI009)")
-      expect((error as Error).message).not.toContain("farmId")
+      expect((error as Error).message).toMatch(/^EDI009: Toegang geweigerd/)
+      expect((error as RvoSoapFaultError).hint).not.toContain("farmId")
     })
 
     it("should detect a fault even when the HTTP status is OK", async () => {
@@ -715,6 +716,428 @@ describe("RvoClient (Acceptance Environment)", () => {
 
       expect(mockFetch).toHaveBeenCalledTimes(1)
       expect(result.type).toBe("FeatureCollection")
+    })
+  })
+
+  describe("DierenWS (I&R)", () => {
+    /** Mocks fetch with a DierenWS response and returns the mock. */
+    function mockDierenResponse(body: string): ReturnType<typeof vi.mocked<typeof fetch>> {
+      const mockFetch = vi.mocked(global.fetch)
+      mockFetch.mockResolvedValue({
+        ok: true,
+        status: 200,
+        text: async () => body,
+      } as unknown as Response)
+      return mockFetch
+    }
+
+    const dierenResponse = `<?xml version="1.0"?>
+<soapenv:Envelope xmlns:soapenv="http://schemas.xmlsoap.org/soap/envelope/"><soapenv:Body>
+<raadplegenDierenResponse xmlns="http://www.ienr.org/schemas/types/dieren_v3_0">
+<requestID>1</requestID><selRelatienummerHouder>123</selRelatienummerHouder><selMeldingeenheid>456</selMeldingeenheid>
+<verwerkingsresultaat><succesIndicator>J</succesIndicator></verwerkingsresultaat>
+<dieren><dierLandcode>NL</dierLandcode><dierLevensnummer>123456789</dierLevensnummer></dieren>
+</raadplegenDierenResponse></soapenv:Body></soapenv:Envelope>`
+
+    it("should send ABA credentials as HTTP Basic auth to the DierenWS endpoint", async () => {
+      const client = new RvoClient({
+        authMode: "ABA",
+        environment: "acceptance",
+        clientName: TVS_CLIENT_NAME!,
+        aba: { username: "ienr-user", password: "ienr-pass" },
+      })
+      const mockFetch = mockDierenResponse(dierenResponse)
+
+      const result = await client.raadplegenDieren({
+        selRelatienummerHouder: "123",
+        selMeldingeenheid: "456",
+        outputFormat: "json",
+      })
+
+      expect(mockFetch).toHaveBeenCalledTimes(1)
+      const [url, init] = mockFetch.mock.calls[0]
+      const headers = init?.headers as Record<string, string>
+      expect(url).toBe("https://dbrbms-acc.agro.nl/ienrservice_air1/services/DierenWS")
+      expect(headers["Authorization"]).toBe(
+        `Basic ${Buffer.from("ienr-user:ienr-pass").toString("base64")}`,
+      )
+      expect(init?.body as string).not.toContain("UsernameToken")
+      expect(result.dieren).toHaveLength(1)
+      expect(result.dieren[0].dierLevensnummer).toBe("123456789")
+    })
+
+    it("should send a Bearer token to the DierenWS endpoint in TVS mode", async () => {
+      const client = new RvoClient({
+        authMode: "TVS",
+        environment: "production",
+        clientName: TVS_CLIENT_NAME!,
+        tvs: {
+          clientId: TVS_CLIENT_ID!,
+          redirectUri: TVS_REDIRECT_URI!,
+          pkioPrivateKey: PKIO_PRIVATE_KEY!,
+        },
+      })
+      client.setAccessToken("fake-access-token")
+      const mockFetch = mockDierenResponse(dierenResponse)
+
+      await client.raadplegenDierDetails({ selDierLevensnummer: "NL123456789" })
+
+      const [url, init] = mockFetch.mock.calls[0]
+      const headers = init?.headers as Record<string, string>
+      expect(url).toBe("https://dbrbms.agro.nl/ienrservice/services/DierenWS")
+      expect(headers["Authorization"]).toBe("Bearer fake-access-token")
+    })
+
+    it("should not send HTTP Basic auth to EDI-Crop in ABA mode", async () => {
+      const client = new RvoClient({
+        authMode: "ABA",
+        environment: "acceptance",
+        clientName: TVS_CLIENT_NAME!,
+        aba: { username: "user", password: "pass" },
+      })
+      const mockFetch = mockDierenResponse("<xml>response</xml>")
+
+      await client.opvragenBedrijfspercelen()
+
+      const [, init] = mockFetch.mock.calls[0]
+      const headers = init?.headers as Record<string, string>
+      expect(headers["Authorization"]).toBeUndefined()
+    })
+  })
+
+  describe("ReferentieWS (I&R)", () => {
+    const REFERENTIE_URL = "https://dbrbms-acc.agro.nl/ienrservice_air1/services/ReferentieWS"
+    const NS = 'xmlns="http://www.ienr.org/schemas/types/referentie_v3_0"'
+
+    /** Wraps a response body in a SOAP envelope. */
+    function soap(body: string): string {
+      return `<?xml version="1.0"?><soapenv:Envelope xmlns:soapenv="http://schemas.xmlsoap.org/soap/envelope/"><soapenv:Body>${body}</soapenv:Body></soapenv:Envelope>`
+    }
+
+    /** ReferentieWS responses by request element (and domain for raadplegenDomeinen). */
+    const referentieResponses: Record<string, string> = {
+      raadplegenDiersoorten: `<raadplegenDiersoortenResponse ${NS}><diersoorten><code>1</code><naam>Rund (live)</naam></diersoorten></raadplegenDiersoortenResponse>`,
+      raadplegenHaarkleuren: `<raadplegenHaarkleurenResponse ${NS}><haarkleur><code>ZB</code><omschrijving>Zwartbont</omschrijving></haarkleur></raadplegenHaarkleurenResponse>`,
+      raadplegenLanden: `<raadplegenLandenResponse ${NS}><land><code>NL</code><naam>NEDERLAND</naam></land></raadplegenLandenResponse>`,
+      IRD_IND_GESLACHT: `<raadplegenDomeinenResponse ${NS}><domein><code>V</code><omschrijving>Vrouwelijk (live)</omschrijving></domein></raadplegenDomeinenResponse>`,
+      IRD_CODE_REDEN_EINDE_DIR: `<raadplegenDomeinenResponse ${NS}><domein><code>SL</code><omschrijving>Slacht</omschrijving></domein></raadplegenDomeinenResponse>`,
+    }
+
+    const dierenResponse = soap(
+      `<raadplegenDierenResponse xmlns="http://www.ienr.org/schemas/types/dieren_v3_0"><verwerkingsresultaat><succesIndicator>J</succesIndicator></verwerkingsresultaat><dieren><dierLandcode>NL</dierLandcode><dierSoort>1</dierSoort><dierGeslacht>V</dierGeslacht><dierHaarkleur>ZB</dierHaarkleur></dieren></raadplegenDierenResponse>`,
+    )
+
+    /**
+     * Answers DierenWS with `dierenResponse` and ReferentieWS from `referentieResponses`,
+     * with `overrides` replacing single responses.
+     */
+    function mockIenr(
+      referentieStatus = 200,
+      overrides: Record<string, string> = {},
+    ): ReturnType<typeof vi.mocked<typeof fetch>> {
+      const responses = { ...referentieResponses, ...overrides }
+      const mockFetch = vi.mocked(global.fetch)
+      mockFetch.mockReset()
+      mockFetch.mockImplementation(async (url, init) => {
+        const body = init?.body as string
+        if (url !== REFERENTIE_URL) {
+          return { ok: true, status: 200, text: async () => dierenResponse } as unknown as Response
+        }
+        const key = Object.keys(responses).find((k) =>
+          body.includes(k.startsWith("IRD_") ? `>${k}<` : `<ref:${k}>`),
+        )
+        const text = referentieStatus === 200 && key ? soap(responses[key]) : "Service Unavailable"
+        return {
+          ok: referentieStatus < 400,
+          status: referentieStatus,
+          text: async () => text,
+        } as unknown as Response
+      })
+      return mockFetch
+    }
+
+    /** An ABA client for the acceptance environment. */
+    function abaClient(): RvoClient {
+      return new RvoClient({
+        authMode: "ABA",
+        environment: "acceptance",
+        clientName: TVS_CLIENT_NAME!,
+        aba: { username: "ienr-user", password: "ienr-pass" },
+      })
+    }
+
+    const dierenOptions = { selRelatienummerHouder: "123", selMeldingeenheid: "456" }
+
+    it("should call raadplegenDomeinen with HTTP Basic auth and return the codes", async () => {
+      const mockFetch = mockIenr()
+
+      const result = await abaClient().raadplegenDomeinen({
+        selDomeincode: "IRD_CODE_REDEN_EINDE_DIR",
+        outputFormat: "json",
+      })
+
+      const [url, init] = mockFetch.mock.calls[0]
+      const headers = init?.headers as Record<string, string>
+      expect(url).toBe(REFERENTIE_URL)
+      expect(headers["Authorization"]).toBe(
+        `Basic ${Buffer.from("ienr-user:ienr-pass").toString("base64")}`,
+      )
+      expect(init?.body as string).toContain(
+        "<ref:selDomeincode>IRD_CODE_REDEN_EINDE_DIR</ref:selDomeincode>",
+      )
+      expect(result.domein).toEqual([{ code: "SL", omschrijving: "Slacht" }])
+    })
+
+    it("should enrich with the live code lists and load them only once", async () => {
+      const mockFetch = mockIenr()
+      const client = abaClient()
+
+      const first = await client.raadplegenDieren({
+        ...dierenOptions,
+        outputFormat: "json",
+        enrichResponse: true,
+      })
+      expect(mockFetch).toHaveBeenCalledTimes(6)
+      expect(first.dieren[0].descriptiveValues).toEqual({
+        dierLandcode: "NEDERLAND",
+        dierSoort: "Rund (live)",
+        dierGeslacht: "Vrouwelijk (live)",
+        dierHaarkleur: "Zwartbont",
+      })
+
+      await client.raadplegenDieren({
+        ...dierenOptions,
+        outputFormat: "json",
+        enrichResponse: true,
+      })
+      expect(mockFetch).toHaveBeenCalledTimes(7)
+    })
+
+    it("should not load the code lists without enrichResponse", async () => {
+      const mockFetch = mockIenr()
+
+      await abaClient().raadplegenDieren({ ...dierenOptions, outputFormat: "json" })
+
+      expect(mockFetch).toHaveBeenCalledTimes(1)
+    })
+
+    it("should fall back to the built-in labels and retry only after 5 minutes when ReferentieWS fails", async () => {
+      const mockFetch = mockIenr(503)
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
+      // Freeze the clock, so the failure time is exactly `start`
+      const start = Date.now()
+      const clock = vi.spyOn(Date, "now").mockReturnValue(start)
+      // Restore even when an assertion fails, so the frozen clock does not leak into other tests
+      onTestFinished(() => {
+        clock.mockRestore()
+        warn.mockRestore()
+      })
+      const client = abaClient()
+
+      const result = await client.raadplegenDieren({
+        ...dierenOptions,
+        outputFormat: "json",
+        enrichResponse: true,
+      })
+
+      expect(result.dieren[0].descriptiveValues).toEqual({
+        dierSoort: "Rund",
+        dierGeslacht: "Vrouwelijk",
+      })
+      expect(warn).toHaveBeenCalledTimes(1)
+      expect(warn.mock.calls[0][0]).toContain("using the built-in labels for the next 5 minutes")
+
+      // Within the retry window: only the DierenWS request, no new warning
+      clock.mockReturnValue(start + IENR_CODELISTS_RETRY_MS - 1)
+      mockFetch.mockClear()
+      await client.raadplegenDieren({
+        ...dierenOptions,
+        outputFormat: "json",
+        enrichResponse: true,
+      })
+      expect(mockFetch).toHaveBeenCalledTimes(1)
+      expect(warn).toHaveBeenCalledTimes(1)
+
+      // After the retry window: the code lists are requested again
+      clock.mockReturnValue(start + IENR_CODELISTS_RETRY_MS)
+      mockFetch.mockClear()
+      await client.raadplegenDieren({
+        ...dierenOptions,
+        outputFormat: "json",
+        enrichResponse: true,
+      })
+      expect(mockFetch).toHaveBeenCalledTimes(6)
+    })
+
+    it("should treat an empty code list as a failed load, with a warning and a retry", async () => {
+      // A valid SOAP response without the expected response element, e.g. after a change at RVO
+      const mockFetch = mockIenr(200, {
+        raadplegenLanden: `<raadplegenLandenResponseV4 ${NS}><land><code>NL</code><naam>NEDERLAND</naam></land></raadplegenLandenResponseV4>`,
+      })
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
+      const start = Date.now()
+      const clock = vi.spyOn(Date, "now").mockReturnValue(start)
+      onTestFinished(() => {
+        clock.mockRestore()
+        warn.mockRestore()
+      })
+      const client = abaClient()
+
+      const result = await client.raadplegenDieren({
+        ...dierenOptions,
+        outputFormat: "json",
+        enrichResponse: true,
+      })
+
+      // Built-in labels instead of the live ones
+      expect(result.dieren[0].descriptiveValues).toEqual({
+        dierSoort: "Rund",
+        dierGeslacht: "Vrouwelijk",
+      })
+      expect(warn).toHaveBeenCalledTimes(1)
+      expect(warn.mock.calls[0][0]).toContain("ReferentieWS returned no codes for Land")
+
+      // After the retry window: the code lists are requested again
+      clock.mockReturnValue(start + IENR_CODELISTS_RETRY_MS)
+      mockFetch.mockClear()
+      await client.raadplegenDieren({
+        ...dierenOptions,
+        outputFormat: "json",
+        enrichResponse: true,
+      })
+      expect(mockFetch).toHaveBeenCalledTimes(6)
+    })
+  })
+
+  describe("MachtigingenWS (I&R)", () => {
+    /** Wraps a response body in a SOAP envelope, as I&R MachtigingenWS sends it. */
+    function soap(body: string, response: string): string {
+      return `<?xml version="1.0"?><soapenv:Envelope xmlns:soapenv="http://schemas.xmlsoap.org/soap/envelope/"><soapenv:Body><${response} xmlns="http://www.ienr.org/schemas/types/machtigingen_v3_0">${body}</${response}></soapenv:Body></soapenv:Envelope>`
+    }
+
+    /** Mocks fetch with a MachtigingenWS response and returns the mock. */
+    function mockMachtigingenResponse(
+      body: string,
+      response = "rdplnHoudersWaarvoorGemachtigdResponse",
+    ): ReturnType<typeof vi.mocked<typeof fetch>> {
+      const mockFetch = vi.mocked(global.fetch)
+      mockFetch.mockReset()
+      mockFetch.mockResolvedValue({
+        ok: true,
+        status: 200,
+        text: async () => soap(body, response),
+      } as unknown as Response)
+      return mockFetch
+    }
+
+    it("should look up the houder of a UBN with HTTP Basic auth", async () => {
+      const client = new RvoClient({
+        authMode: "ABA",
+        environment: "acceptance",
+        clientName: TVS_CLIENT_NAME!,
+        aba: { username: "ienr-user", password: "ienr-pass" },
+      })
+      const mockFetch = mockMachtigingenResponse(
+        "<requestID>1</requestID><verwerkingsresultaat><succesIndicator>J</succesIndicator></verwerkingsresultaat><houdergegevens><relatienummerHouder>100000001</relatienummerHouder><machtigingen><typeMachtiging>M</typeMachtiging></machtigingen></houdergegevens>",
+      )
+
+      const result = await client.rdplnHoudersWaarvoorGemachtigd({
+        selHouderIdAlternatief: "1234",
+        selHouderIdAlternatiefType: "UBN",
+        outputFormat: "json",
+      })
+
+      const [url, init] = mockFetch.mock.calls[0]
+      const headers = init?.headers as Record<string, string>
+      expect(url).toBe("https://dbrbms-acc.agro.nl/ienrservice_air1/services/MachtigingenWS")
+      expect(headers["Authorization"]).toBe(
+        `Basic ${Buffer.from("ienr-user:ienr-pass").toString("base64")}`,
+      )
+      expect(init?.body as string).toContain(
+        "<mtg:selHouderIdAlternatief>1234</mtg:selHouderIdAlternatief>",
+      )
+      expect(init?.body as string).not.toContain("outputFormat")
+      expect(result.houdergegevens).toHaveLength(1)
+      expect(result.houdergegevens[0].relatienummerHouder).toBe("100000001")
+      expect(result.houdergegevens[0].machtigingen).toHaveLength(1)
+    })
+
+    it("should send a Bearer token to the production endpoint in TVS mode", async () => {
+      const client = new RvoClient({
+        authMode: "TVS",
+        environment: "production",
+        clientName: TVS_CLIENT_NAME!,
+        tvs: {
+          clientId: TVS_CLIENT_ID!,
+          redirectUri: TVS_REDIRECT_URI!,
+          pkioPrivateKey: PKIO_PRIVATE_KEY!,
+        },
+      })
+      client.setAccessToken("fake-access-token")
+      const mockFetch = mockMachtigingenResponse(
+        "<requestID>1</requestID><verwerkingsresultaat><succesIndicator>J</succesIndicator></verwerkingsresultaat>",
+      )
+
+      const xml = await client.rdplnHoudersWaarvoorGemachtigd({ outputFormat: "xml" })
+
+      const [url, init] = mockFetch.mock.calls[0]
+      const headers = init?.headers as Record<string, string>
+      expect(url).toBe("https://dbrbms.agro.nl/ienrservice/services/MachtigingenWS")
+      expect(headers["Authorization"]).toBe("Bearer fake-access-token")
+      expect(xml).toContain("rdplnHoudersWaarvoorGemachtigdResponse")
+    })
+
+    it("should throw RvoVerwerkingsresultaatError when not authorised by the houder", async () => {
+      const client = new RvoClient({
+        authMode: "ABA",
+        environment: "acceptance",
+        clientName: TVS_CLIENT_NAME!,
+        aba: { username: "ienr-user", password: "ienr-pass" },
+      })
+      mockMachtigingenResponse(
+        "<requestID>1</requestID><verwerkingsresultaat><foutcode>IRD-00213</foutcode><foutmelding>U bent niet gemachtigd door deze houder</foutmelding><soortFoutIndicator>F</soortFoutIndicator><succesIndicator>N</succesIndicator></verwerkingsresultaat>",
+      )
+
+      await expect(
+        client.rdplnHoudersWaarvoorGemachtigd({
+          selHouderIdAlternatief: "9999",
+          selHouderIdAlternatiefType: "UBN",
+          outputFormat: "json",
+        }),
+      ).rejects.toThrow(RvoVerwerkingsresultaatError)
+    })
+
+    it("should look up the UBNs, houder and diersoorten of a KvK number", async () => {
+      const client = new RvoClient({
+        authMode: "ABA",
+        environment: "acceptance",
+        clientName: TVS_CLIENT_NAME!,
+        aba: { username: "ienr-user", password: "ienr-pass" },
+      })
+      const mockFetch = mockMachtigingenResponse(
+        "<requestID>1</requestID><verwerkingsresultaat><succesIndicator>J</succesIndicator></verwerkingsresultaat><meldingeenheidgegevens><MEnummer>1234</MEnummer><relatienummerHouder>100000001</relatienummerHouder><diersoortgegevens><dierSoort>1</dierSoort></diersoortgegevens></meldingeenheidgegevens>",
+        "rdplgnMEUBNWaarvoorGemachtigdResponse",
+      )
+
+      const result = await client.rdplgnMEUBNWaarvoorGemachtigd({
+        selHouderIdAlternatief: "12345678",
+        selHouderIdAlternatiefType: "KVK",
+        outputFormat: "json",
+      })
+
+      const [url, init] = mockFetch.mock.calls[0]
+      const headers = init?.headers as Record<string, string>
+      expect(url).toBe("https://dbrbms-acc.agro.nl/ienrservice_air1/services/MachtigingenWS")
+      expect(headers["Authorization"]).toBe(
+        `Basic ${Buffer.from("ienr-user:ienr-pass").toString("base64")}`,
+      )
+      expect(init?.body as string).toContain("<mtg:rdplgnMEUBNWaarvoorGemachtigd>")
+      expect(init?.body as string).toContain("<mtg:selHouderIdAlternatiefType>KVK<")
+      expect(result.meldingeenheidgegevens).toHaveLength(1)
+      const [me] = result.meldingeenheidgegevens
+      expect(me.MEnummer).toBe("1234")
+      expect(me.relatienummerHouder).toBe("100000001")
+      expect(me.diersoortgegevens.map((d) => d.dierSoort)).toEqual(["1"])
     })
   })
 })

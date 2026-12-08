@@ -28,6 +28,11 @@ Before using this package, ensure you have completed the following steps with RV
   - `OpvragenBedrijfspercelen`: Retrieve registered `Bedrijfspercelen`.
   - `OpvragenRegelingspercelenMest`: Retrieve `Regelingspercelen Mest`.
   - `OpvragenRegelingspercelenGLB`: Retrieve `Regelingspercelen nGLB` (BISS/ECO).
+  - `raadplegenDieren`: Retrieve registered animal list (BMS/I&R DierenWS).
+  - `raadplegenDierDetails`: Retrieve extensive details for an individual animal (BMS/I&R DierenWS).
+  - `raadplegenHaarkleuren`, `raadplegenLanden`, `raadplegenDiersoorten`, `raadplegenDomeinen`: Retrieve the I&R code lists (BMS/I&R ReferentieWS).
+  - `rdplnHoudersWaarvoorGemachtigd`: Retrieve the houders (farmers) that authorised you, e.g. to find the relatienummer of the houder of a UBN (BMS/I&R MachtigingenWS).
+  - `rdplgnMEUBNWaarvoorGemachtigd`: Retrieve the meldingeenheden (UBNs) you are authorised for, e.g. to find the UBNs of a KvK number with their houder and diersoorten (BMS/I&R MachtigingenWS).
 - **Environment Handling**: Built-in support for `acceptance` and `production` environments with automatic endpoint selection.
 - **Type Safety**: Written in TypeScript with full type definitions.
 - **SOAP Integration**: Automates XML request building and response parsing for RVO's SOAP services.
@@ -221,9 +226,130 @@ try {
 }
 ```
 
+#### DierenWS (Animal Registrations)
+
+Retrieve registered animal lists and detailed records on individual animals (e.g. pedigree, flags, health status, and verblijfplaatsen) via BMS/I&R.
+
+```typescript
+try {
+  // 1. List animals using raadplegenDieren
+  const listResult = await client.raadplegenDieren({
+    selRelatienummerHouder: "RELATIENUMMER_HOUDER", // the farmer responsible for the UBN, not your own
+    selMeldingeenheid: "UBN_NUMBER",
+    selDierSoort: "1", // rund; required unless selDierLevensnummer is given
+    outputFormat: "json", // returns clean Javascript array structure
+    enrichResponse: true, // adds descriptiveValues, e.g. { dierHaarkleur: "Zwartbont", dierLandcode: "NEDERLAND" }
+  })
+  console.log("Registered Animals:", listResult.dieren)
+
+  // 2. Fetch extensive details for a single animal
+  const detailsResult = await client.raadplegenDierDetails({
+    selRelatienummerHouder: "RELATIENUMMER_HOUDER",
+    selMeldingeenheid: "UBN_NUMBER",
+    selDierLevensnummer: "123456789012",
+    selDierLandcode: "NL",
+    indVerblijfplaatsen: "J", // Include historical stays
+    indVlaggen: "J", // Include flags/sanctions
+    indNakomelingen: "J", // Include children
+    indMerken: "J", // Include ear tags / chip details
+    outputFormat: "json",
+  })
+  console.log("Animal Extensive Details:", detailsResult.dierDetails)
+} catch (error) {
+  // RvoVerwerkingsresultaatError: RVO reported a blocking error (succesIndicator N, soortFoutIndicator F)
+  console.error("Error fetching animal data:", error)
+}
+```
+
+Notes for DierenWS:
+
+- `selRelatienummerHouder` is the relatienummer of the houder (farmer) responsible for `selMeldingeenheid`, not your own relatienummer as gemachtigde. You must be that houder or hold a machtiging from it. If you only know the UBN, look the houder up with `rdplnHoudersWaarvoorGemachtigd` (see MachtigingenWS below). Typical errors: `IRD-00269` (the relatienummer is not a houder with a UBN), `IRD-00213` (no machtiging from this houder) and `IRD-00367` (`raadplegenDieren` without `selDierSoort`).
+- Dates use the I&R format `DD-MM-YYYY` (e.g. `selPeilDatum: "01-01-2026"`).
+- With `outputFormat: "json"`, a blocking error in the `verwerkingsresultaat` is thrown as `RvoVerwerkingsresultaatError`. Warnings stay in `verwerkingsresultaat` of the response.
+- I&R uses a separate ABA account. With ABA, DierenWS calls send the credentials as HTTP Basic auth (Berichtenboek I&R §2.3.2) instead of the WS-Security `UsernameToken` used for EDI-Crop.
+- `enrichResponse: true` (with `outputFormat: "json"`) labels diersoort, geslacht, haarkleur, land code and reden einde codes with the current I&R code lists from ReferentieWS, and maps J/N indicators to booleans. Not every `ind*` field is J/N: `indExportwaardigheid`, for example, holds a code such as `EXP`. Such values stay as RVO sent them, without a descriptive value. The lists are requested in parallel with the first enriched call (about 250 ms extra on acceptance) and cached for the lifetime of the client. If they cannot be loaded, or a list comes back empty, the built-in diersoort and geslacht labels are used, a warning is logged and the lists are not requested again for 5 minutes, so a lasting failure (e.g. no access to ReferentieWS) does not repeat the requests on every call.
+- `raadplegenDierDetails` without `selRelatienummerHouder` (public data only) needs `indNakomelingen: "N"`; an empty value counts as `"J"`, which requires a houder.
+- `raadplegenDierDetails` with `indNakomelingen: "J"` also needs `indVerblijfplaatsen` or `indVlaggen` set to `"J"` (or left empty). With both set to `"N"`, RVO answers `IRD-01368: Het moederdier valt op de datum niet onder verzorging van de houder`, even for a cow that is on the UBN. This is not in the berichtenboek; we saw it on acceptance.
+- The I&R acceptance server (`dbrbms-acc.agro.nl`) does not send its intermediate TLS certificate, so Node.js rejects it with `UNABLE_TO_VERIFY_LEAF_SIGNATURE`. Run Node.js with `--use-system-ca` (when the OS trust store can complete the chain, as on Windows) or add the DigiCert intermediate via `NODE_EXTRA_CA_CERTS`. With tsx, put the flag before the script name, e.g. `npx tsx --use-system-ca examples/request-dieren-aba.ts`; after the script name it goes to the script, not to Node.js. Production sends the full chain.
+
+#### ReferentieWS (I&R code lists)
+
+The code lists that DierenWS refers to ("Raadplegen Haarkleuren", "Raadplegen Landen", ...) can also be retrieved directly:
+
+```typescript
+const { haarkleur } = await client.raadplegenHaarkleuren({ outputFormat: "json" })
+const { land } = await client.raadplegenLanden({ outputFormat: "json" })
+const { diersoorten } = await client.raadplegenDiersoorten({ outputFormat: "json" })
+// Any IRD_ domain from Berichtenboek I&R chapter 10, e.g. the reasons an animal left (reden einde)
+const { domein } = await client.raadplegenDomeinen({
+  selDomeincode: "IRD_CODE_REDEN_EINDE_DIR",
+  outputFormat: "json",
+})
+```
+
+ReferentieWS uses the same account and authentication as DierenWS; no machtiging is needed.
+
+`indStal` in `raadplegenDiersoorten` is not a J/N indicator, although the XSD types it `jaNeeIndicatorType` (which only limits it to one character). It holds a code from domain `IRD_IND_STAL`, as the berichtenboek says, and is returned as RVO sends it: `"1"` stal and stalkenmerken, `"2"` only the gebouwcode (required), `"3"` only the gebouwcode (optional). Get the current labels with `raadplegenDomeinen({ selDomeincode: "IRD_IND_STAL" })`. RVO does not document a separate TVS scope for it: the client requests `RVO-WS.IenR.Raadplegen`, as for DierenWS.
+
+#### MachtigingenWS (houders that authorised you)
+
+DierenWS needs the relatienummer of the houder of a UBN. Look it up from the UBN (or a KvK number) with "Raadplegen Houders waarvoor Gemachtigd":
+
+```typescript
+const { houdergegevens } = await client.rdplnHoudersWaarvoorGemachtigd({
+  selHouderIdAlternatief: "UBN_NUMBER",
+  selHouderIdAlternatiefType: "UBN", // or "KVK"
+  outputFormat: "json",
+})
+const relatienummerHouder = houdergegevens[0]?.relatienummerHouder
+
+const dieren = await client.raadplegenDieren({
+  selRelatienummerHouder: relatienummerHouder ?? "",
+  selMeldingeenheid: "UBN_NUMBER",
+  selDierSoort: "1",
+  outputFormat: "json",
+})
+```
+
+- Without selection criteria, it returns all houders that authorised you, each with their `machtigingen` (`typeMachtiging` from domain `IRD_TYPE_MTG`: `M` meldingen, `O` (oor)merken, `I` informatieproducten, `G` gegevenslevering).
+- A UBN or houder that did not authorise you gives `RvoVerwerkingsresultaatError` `IRD-00213: U bent niet gemachtigd door deze houder`.
+- The response contains the name and address of each houder. For sole traders that is personal data, so only keep what you need.
+- It uses the same account and authentication as DierenWS. RVO does not document a TVS scope for MachtigingenWS: the client requests `RVO-WS.IenR.Raadplegen`.
+
+If you only know the KvK number (or postcode and huisnummer) of a farm, find its UBNs with "Raadplegen Meldingeenheden (waarvoor Gemachtigd)". Each meldingeenheid comes with the relatienummer of its houder and the diersoorten kept there, which is all DierenWS needs:
+
+```typescript
+const { meldingeenheidgegevens } = await client.rdplgnMEUBNWaarvoorGemachtigd({
+  selHouderIdAlternatief: "KVK_NUMBER",
+  selHouderIdAlternatiefType: "KVK",
+  outputFormat: "json",
+})
+
+for (const me of meldingeenheidgegevens) {
+  // Skip UBNs that have ended
+  if (!me.MEnummer || !me.relatienummerHouder || me.datumEindeME) continue
+  for (const { dierSoort, datumEinde } of me.diersoortgegevens) {
+    if (!dierSoort || datumEinde) continue
+    const { dieren } = await client.raadplegenDieren({
+      selRelatienummerHouder: me.relatienummerHouder,
+      selMeldingeenheid: me.MEnummer,
+      selDierSoort: dierSoort,
+      outputFormat: "json",
+    })
+    console.log(me.MEnummer, dierSoort, dieren.length)
+  }
+}
+```
+
+- A houder can have several UBNs, so expect more than one meldingeenheid per KvK number. Ended UBNs (`datumEindeME`) and diersoorten (`datumEinde`) can be in the list too.
+- Other criteria: `selRelatienummerHouder`, `selMeldingeenheid`, `selPostcodePlaatscodeME` + `selPostcodeLettercodeME` + `selHuisnummerME`, `selPlaatsnaamME`, `selDierSoort` (a code or an array of codes) and `selPeildatum`. Set `indStalGegevens`, `indBeheerderGegevens`, `indDeelnemerGegevens` or `indPubliekeTaak` to `"J"` to include those details. All lists (`diersoortgegevens`, `stalgegevens` with `stalkenmerken`, `beheerdergegevens`, `betrokkenHouderGegevens`) are always arrays.
+- The UBN field is `MEnummer`, as in the XSD and in what RVO returns; the berichtenboek writes `MENummer`.
+- A KvK number that RVO does not link to a UBN you are authorised for gives `RvoVerwerkingsresultaatError` `IRM-00144`, a houder that did not authorise you `IRD-00213`.
+- The response contains names, addresses and coordinates. For sole traders that is personal data, so only keep what you need.
+
 ### ABA Authentication
 
-If using ABA, simply configure the `aba` options and set `authMode: 'ABA'`. The client will automatically include the `UsernameToken` in the SOAP header. No manual token exchange is required.
+If using ABA, simply configure the `aba` options and set `authMode: 'ABA'`. For EDI-Crop the client automatically includes the `UsernameToken` in the SOAP header; for DierenWS (I&R) it sends the credentials as HTTP Basic auth. No manual token exchange is required.
 
 ```typescript
 const abaClient = new RvoClient({
@@ -273,7 +399,25 @@ This project includes example scripts to demonstrate how to connect to RVO servi
    npx tsx examples/request-regelingspercelen-glb-tvs.ts
    ```
 
-   _Note: These scripts save the service response (JSON or raw XML) to the gitignored `temp/` directory._
+   **ABA Authentication (DierenWS - Animal Registrations):** uses `IENR_ABA_USERNAME` / `IENR_ABA_PASSWORD`.
+
+   ```bash
+   npx tsx --use-system-ca examples/request-dieren-aba.ts
+   ```
+
+   **ABA Authentication (ReferentieWS - I&R code lists):** uses `IENR_ABA_USERNAME` / `IENR_ABA_PASSWORD`, no machtiging needed.
+
+   ```bash
+   npx tsx --use-system-ca examples/request-referentie-aba.ts
+   ```
+
+   **TVS Authentication (DierenWS - Animal Registrations):**
+
+   ```bash
+   npx tsx --use-system-ca examples/request-dieren-tvs.ts
+   ```
+
+   _Note: `--use-system-ca` is only needed for the I&R acceptance server (see the DierenWS notes above). These scripts save the service response (JSON or raw XML) to the gitignored `temp/` directory._
 
 ## Configuration Options
 
@@ -316,7 +460,9 @@ Same options as `opvragenRegelingspercelenMest`.
 
 ### SOAP faults (`RvoSoapFaultError`)
 
-When RVO responds with a SOAP fault, the client throws an `RvoSoapFaultError`. It exposes `ediCode`, `ediDescription`, `faultCode`, `faultString`, `httpStatus` and `rawResponse`.
+When RVO responds with a SOAP fault, the client throws an `RvoSoapFaultError`. Its message is RVO's original (Dutch) description, prefixed with the EDI-Crop code, e.g. `EDI009: Toegang geweigerd. U bent niet gemachtigd om deze actie uit te voeren.` It exposes `ediCode`, `ediDescription`, `faultCode`, `faultString`, `httpStatus`, `rawResponse` and, for known codes such as `EDI009`, a `hint` (in English) with the likely causes.
+
+I&R (DierenWS) errors reported in the `verwerkingsresultaat` are thrown as `RvoVerwerkingsresultaatError` in the same way, e.g. `IRD-00213: U bent niet gemachtigd door deze houder`.
 
 ```typescript
 import { RvoSoapFaultError } from "@nmi-agro/rvo-connector"
@@ -326,6 +472,7 @@ try {
 } catch (error) {
   if (error instanceof RvoSoapFaultError && error.ediCode === "EDI009") {
     // Access denied, see below
+    console.error(error.message, error.hint)
   }
 }
 ```

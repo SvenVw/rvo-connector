@@ -5,6 +5,33 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.5.0] - UNRELEASED
+
+### Added
+
+- BMS (I&R): Added support for retrieving animal registrations from RVO DierenWS webservice.
+- Client: Added `raadplegenDieren(options)` method to list registered animals.
+- Client: Added `raadplegenDierDetails(options)` method to fetch extensive details (e.g. pedigree, flags/sanctions, movements, and tags) for an individual animal.
+- Configuration: Added `bmsDierenUrl` and `bmsDierenAbaUrl` overrides to `RvoClientConfig`.
+- Builders: Added SOAP builders `buildRaadplegenDierenRequest` and `buildRaadplegenDierDetailsRequest`, with request fields in `dieren_v3_0.xsd` order.
+- Authentication: With ABA, DierenWS calls send the credentials as HTTP Basic auth, as required by Berichtenboek I&R 3.0.7 §2.3.2.
+- Transformers: Added XML-to-JSON transformers for DierenWS responses with automatic list normalization and XML flattening. `xsi:nil` elements become `null`.
+- Types: Typed JSON responses (`RaadplegenDierenJsonResponse`, `RaadplegenDierDetailsJsonResponse`); `outputFormat: "json"` returns them directly.
+- `RvoVerwerkingsresultaatError`: thrown for `outputFormat: "json"` when the I&R `verwerkingsresultaat` contains a blocking error (`soortFoutIndicator` F).
+- `RvoSoapFaultError.hint`: explanation of the likely causes for known faults such as `EDI009` (previously part of the message).
+- BMS (I&R): Added the ReferentieWS code lists: `raadplegenHaarkleuren`, `raadplegenLanden`, `raadplegenDiersoorten` and `raadplegenDomeinen(selDomeincode)`, with typed JSON output, builders and `bmsReferentieUrl` / `bmsReferentieAbaUrl` overrides.
+- DierenWS: `enrichResponse` labels diersoort, geslacht, haarkleur, land code and reden einde codes with the current ReferentieWS code lists. They are loaded in parallel with the first enriched call and cached per client; if loading fails or a list comes back empty, the built-in diersoort and geslacht labels are used, a warning is logged and the lists are not requested again for 5 minutes.
+- DierenWS: `enrichResponse` only maps `ind*` fields to booleans when the value is `J` or `N`. The echoed `indExportwaardigheid` (e.g. `EXP`) no longer gets `descriptiveValues.indExportwaardigheid: null`.
+- BMS (I&R): Added `rdplnHoudersWaarvoorGemachtigd(options)` (MachtigingenWS, "Raadplegen Houders waarvoor Gemachtigd"). It lists the houders that authorised you and finds the relatienummer of the houder of a UBN (`selHouderIdAlternatief` + `selHouderIdAlternatiefType: "UBN"`), which DierenWS needs as `selRelatienummerHouder`. Includes typed JSON output, the builder `buildRdplnHoudersWaarvoorGemachtigdRequest` and `bmsMachtigingenUrl` / `bmsMachtigingenAbaUrl` overrides.
+- BMS (I&R): Added `rdplgnMEUBNWaarvoorGemachtigd(options)` (MachtigingenWS, "Raadplegen Meldingeenheden (waarvoor Gemachtigd)"). It finds the UBNs you are authorised for by KvK number (`selHouderIdAlternatiefType: "KVK"`), relatienummer, UBN, address or diersoort, each with the relatienummer of its houder and its diersoorten. Includes typed JSON output (all lists as arrays) and the builder `buildRdplgnMEUBNWaarvoorGemachtigdRequest`; `selDierSoort` accepts an array of codes.
+- Examples: The DierenWS examples look up the UBNs of a KvK number when no UBN is entered, look up the houder of the UBN when no relatienummer is entered, and ask for the diersoort (`selDierSoort`), which `raadplegenDieren` needs without a levensnummer.
+- Examples: Added `examples/request-referentie-aba.ts`, which saves the ReferentieWS code lists as pretty-printed JSON and raw XML and shows `indStal` (domain `IRD_IND_STAL`, values `1`-`3`) per diersoort.
+- Examples: Added interactive `examples/request-dieren-tvs.ts` and `examples/request-dieren-aba.ts` (uses the `IENR_ABA_USERNAME` / `IENR_ABA_PASSWORD` environment variables).
+
+### Changed
+
+- Error messages are now RVO's original (Dutch) messages, prefixed with RVO's error code, e.g. `EDI009: Toegang geweigerd. U bent niet gemachtigd om deze actie uit te voeren.` instead of `RVO denied access (EDI009): "..."`. The EDI009 explanation moved to `RvoSoapFaultError.hint`. Code that matches on the old message text should check `ediCode` instead.
+
 ## [2.4.2] - 2026-12-08
 
 ### Fixed

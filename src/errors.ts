@@ -16,7 +16,7 @@ export interface RvoSoapFault {
 
 /**
  * Context of the request that resulted in a SOAP fault.
- * Used to give a more specific explanation of the fault.
+ * Used to give a more specific `hint` for the fault.
  */
 export interface RvoSoapFaultContext {
   /** Whether a `ThirdPartyFarmID` (the `farmId` option) was sent with the request. */
@@ -25,6 +25,10 @@ export interface RvoSoapFaultContext {
 
 /**
  * Error thrown when an RVO webservice responds with a SOAP fault.
+ *
+ * The message is RVO's original (Dutch) description, prefixed with the EDI-Crop code when
+ * present, e.g. `EDI009: Toegang geweigerd. U bent niet gemachtigd om deze actie uit te voeren.`
+ * For known codes, `hint` explains the likely causes.
  *
  * Inspect `ediCode` to handle specific RVO errors, e.g. `EDI009` (access denied).
  *
@@ -50,6 +54,8 @@ export class RvoSoapFaultError extends Error {
   readonly ediCode?: string
   /** The EDI-Crop error description. */
   readonly ediDescription?: string
+  /** Explanation of the likely causes for known faults (e.g. `EDI009`), in English. */
+  readonly hint?: string
   /**
    * The raw SOAP response body.
    * Note: may contain personal or farm data; do not log it without consideration.
@@ -62,7 +68,7 @@ export class RvoSoapFaultError extends Error {
    * @param fault The parsed SOAP fault.
    * @param httpStatus HTTP status code of the response.
    * @param rawResponse The raw SOAP response body.
-   * @param context Context of the request, used to explain the fault.
+   * @param context Context of the request, used to build the `hint`.
    */
   constructor(
     fault: RvoSoapFault,
@@ -70,13 +76,14 @@ export class RvoSoapFaultError extends Error {
     rawResponse: string,
     context: RvoSoapFaultContext = {},
   ) {
-    super(buildFaultMessage(fault, context))
+    super(buildFaultMessage(fault))
     this.name = "RvoSoapFaultError"
     this.httpStatus = httpStatus
     this.faultCode = fault.faultCode
     this.faultString = fault.faultString
     this.ediCode = fault.ediCode
     this.ediDescription = fault.ediDescription
+    this.hint = buildFaultHint(fault, context)
     this.rawResponse = rawResponse
   }
 }
@@ -129,31 +136,84 @@ export async function parseSoapFault(responseText: string): Promise<RvoSoapFault
   }
 }
 
-/** Builds a readable error message for a SOAP fault, with hints for known EDI codes. */
-function buildFaultMessage(fault: RvoSoapFault, context: RvoSoapFaultContext): string {
-  const description = fault.ediDescription ?? fault.faultString ?? "Unknown SOAP fault"
+/**
+ * Builds the error message for a SOAP fault: RVO's original (Dutch) description,
+ * prefixed with the EDI-Crop code when present.
+ *
+ * @param fault The parsed SOAP fault.
+ * @returns The error message.
+ */
+function buildFaultMessage(fault: RvoSoapFault): string {
+  const description = fault.ediDescription ?? fault.faultString ?? "Onbekende fout"
+  return fault.ediCode ? `${fault.ediCode}: ${description}` : description
+}
 
-  if (fault.ediCode === "EDI009") {
-    const causes = context.farmIdSent
-      ? [
-          "`farmId` was provided while the authenticated account requests its own farm. " +
-            "Farmers should omit `farmId`; it is only used for requesting data of another farm.",
-          "`farmId` was provided for another farm, but the authenticated account has no " +
-            "(valid) machtiging at RVO for this farm and service.",
-        ]
-      : [
-          "The authenticated account is not authorised at RVO for this service " +
-            "(e.g. no valid machtiging, or the service scope was not requested via `getAuthorizationUrl`).",
-        ]
+/**
+ * Builds an explanation of the likely causes for known EDI-Crop faults.
+ *
+ * @param fault The parsed SOAP fault.
+ * @param context Context of the request.
+ * @returns The hint, or undefined if there is none for this fault.
+ */
+function buildFaultHint(fault: RvoSoapFault, context: RvoSoapFaultContext): string | undefined {
+  if (fault.ediCode !== "EDI009") return undefined
 
-    return [
-      `RVO denied access (EDI009): "${description}"`,
-      "Possible causes:",
-      ...causes.map((cause) => `  - ${cause}`),
-    ].join("\n")
+  const causes = context.farmIdSent
+    ? [
+        "`farmId` was provided while the authenticated account requests its own farm. " +
+          "Farmers should omit `farmId`; it is only used for requesting data of another farm.",
+        "`farmId` was provided for another farm, but the authenticated account has no " +
+          "(valid) machtiging at RVO for this farm and service.",
+      ]
+    : [
+        "The authenticated account is not authorised at RVO for this service " +
+          "(e.g. no valid machtiging, or the service scope was not requested via `getAuthorizationUrl`).",
+      ]
+
+  return ["Possible causes:", ...causes.map((cause) => `  - ${cause}`)].join("\n")
+}
+
+/**
+ * Error thrown when an I&R (BMS) webservice reports a blocking error in its
+ * `verwerkingsresultaat`: `succesIndicator` is `"N"` and `soortFoutIndicator` is `"F"`
+ * (Berichtenboek I&R 3.0.7, §11.2). Warnings (`"W"`) are not thrown; they stay in the response.
+ *
+ * The message is RVO's original (Dutch) `foutmelding`, prefixed with the `foutcode`,
+ * e.g. `IRD-00213: U bent niet gemachtigd door deze houder`.
+ *
+ * Only thrown for `outputFormat: 'json'`; raw XML and parsed xml2js output are returned as is.
+ *
+ * @example
+ * ```ts
+ * try {
+ *   await client.raadplegenDieren({ ...selection, outputFormat: "json" })
+ * } catch (error) {
+ *   if (error instanceof RvoVerwerkingsresultaatError) {
+ *     console.error(error.foutcode, error.foutmelding)
+ *   }
+ * }
+ * ```
+ */
+export class RvoVerwerkingsresultaatError extends Error {
+  /** The I&R error code (e.g. `IRD-00030`). */
+  readonly foutcode?: string
+  /** The I&R error message. */
+  readonly foutmelding?: string
+  /** Kind of error: `"F"` (blocking). */
+  readonly soortFoutIndicator: string
+
+  /**
+   * Creates a new RvoVerwerkingsresultaatError.
+   *
+   * @param resultaat The relevant fields of the `verwerkingsresultaat`.
+   */
+  constructor(resultaat: { foutcode?: string; foutmelding?: string; soortFoutIndicator: string }) {
+    // Keep RVO's original (Dutch) message, prefixed with its error code
+    const melding = resultaat.foutmelding ?? "Onbekende fout"
+    super(resultaat.foutcode ? `${resultaat.foutcode}: ${melding}` : melding)
+    this.name = "RvoVerwerkingsresultaatError"
+    this.foutcode = resultaat.foutcode
+    this.foutmelding = resultaat.foutmelding
+    this.soortFoutIndicator = resultaat.soortFoutIndicator
   }
-
-  return fault.ediCode
-    ? `RVO returned a SOAP fault (${fault.ediCode}): "${description}"`
-    : `RVO returned a SOAP fault: "${description}"`
 }
