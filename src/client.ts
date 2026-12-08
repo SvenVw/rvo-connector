@@ -70,8 +70,8 @@ const ENDPOINTS = {
   acceptance: {
     tvsAuthorize: "https://pp2.toegang.overheid.nl/kvo/authorize",
     tvsToken: "https://pp2.toegang.overheid.nl/kvo/token",
-    ediCropTvs: "https://edicrop-acc.agro.nl/edicrop/EdiCrop-WebService/v2",
-    ediCropAba: "https://edicrop-acc.agro.nl/edicrop/EdiCropService",
+    ediCropTvs: "https://edicrop-s-acc.rvo.nl/edicrop/EdiCrop-WebService/v2",
+    ediCropAba: "https://edicrop-s-acc.rvo.nl/edicrop/EdiCropService",
     bmsDierenTvs: "https://dbrbms-acc.agro.nl/ienrservice_air1/services/DierenWS",
     bmsDierenAba: "https://dbrbms-acc.agro.nl/ienrservice_air1/services/DierenWS",
     bmsReferentieTvs: "https://dbrbms-acc.agro.nl/ienrservice_air1/services/ReferentieWS",
@@ -82,8 +82,8 @@ const ENDPOINTS = {
   production: {
     tvsAuthorize: "https://rd2.toegang.overheid.nl/kvo/authorize",
     tvsToken: "https://rd2.toegang.overheid.nl/kvo/token",
-    ediCropTvs: "https://webapplicaties.agro.nl/edicrop/EdiCrop-WebService/v2",
-    ediCropAba: "https://webapplicaties.agro.nl/edicrop/EdiCropService",
+    ediCropTvs: "https://edicrop-s.rvo.nl/edicrop/EdiCrop-WebService/v2",
+    ediCropAba: "https://edicrop-s.rvo.nl/edicrop/EdiCropService",
     bmsDierenTvs: "https://dbrbms.agro.nl/ienrservice/services/DierenWS",
     bmsDierenAba: "https://dbrbms.agro.nl/ienrservice/services/DierenWS",
     bmsReferentieTvs: "https://dbrbms.agro.nl/ienrservice/services/ReferentieWS",
