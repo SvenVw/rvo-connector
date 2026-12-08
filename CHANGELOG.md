@@ -9,7 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- Production endpoints: EDI-Crop requests in the `production` environment now go to `https://edicrop-s.rvo.nl`, the host RVO introduced in version 1.3 of its message specification (2 December 2026). The old host `webapplicaties.agro.nl` resets every connection, so all production calls failed with `fetch failed` (`ECONNRESET`). Acceptance endpoints are unchanged. You can still set another host with `ediCropUrl` / `ediCropAbaUrl`.
+- Endpoints: EDI-Crop requests now go to the new RVO hosts. RVO moved the EDI-Crop webservices to new URLs and switched the old ones off after 1 December 2026; since then every request to the old hosts failed with `fetch failed` (`ECONNRESET`). The paths are unchanged.
+  - `production`: `webapplicaties.agro.nl` → `edicrop-s.rvo.nl`
+  - `acceptance`: `edicrop-acc.agro.nl` → `edicrop-s-acc.rvo.nl`
+
+  You can still set another host with `ediCropUrl` / `ediCropAbaUrl`.
 
 ## [2.4.1] - 2026-12-03
 

@@ -65,7 +65,7 @@ describe("RvoClient (Acceptance Environment)", () => {
       expect(mockFetch).toHaveBeenCalledTimes(1)
       const [url, config] = mockFetch.mock.calls[0]
 
-      expect(url).toBe("https://edicrop-acc.agro.nl/edicrop/EdiCropService")
+      expect(url).toBe("https://edicrop-s-acc.rvo.nl/edicrop/EdiCropService")
       expect(config.body).toContain(`<Username>${ABA_USERNAME}</Username>`)
       expect(config.body).toContain(`<exc:ID>${TVS_CLIENT_NAME}</exc:ID>`)
     })
@@ -99,7 +99,7 @@ describe("RvoClient (Acceptance Environment)", () => {
       expect(mockFetch).toHaveBeenCalledTimes(1)
       const [url, config] = mockFetch.mock.calls[0]
 
-      expect(url).toBe("https://edicrop-acc.agro.nl/edicrop/EdiCrop-WebService/v2")
+      expect(url).toBe("https://edicrop-s-acc.rvo.nl/edicrop/EdiCrop-WebService/v2")
       expect(config.headers["Authorization"]).toBe("Bearer fake-access-token")
       expect(config.body).not.toContain("<UsernameToken>")
     })
@@ -549,7 +549,7 @@ describe("RvoClient (Acceptance Environment)", () => {
       expect(mockFetch).toHaveBeenCalledTimes(1)
       const [url, config] = mockFetch.mock.calls[0]
 
-      expect(url).toBe("https://edicrop-acc.agro.nl/edicrop/EdiCropService")
+      expect(url).toBe("https://edicrop-s-acc.rvo.nl/edicrop/EdiCropService")
       expect(config.body).toContain("OpvragenRegelingspercelenMESTRequest")
     })
 
