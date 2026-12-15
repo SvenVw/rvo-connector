@@ -19,7 +19,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Types: Typed JSON responses (`RaadplegenDierenJsonResponse`, `RaadplegenDierDetailsJsonResponse`); `outputFormat: "json"` returns them directly.
 - `RvoVerwerkingsresultaatError`: thrown for `outputFormat: "json"` when the I&R `verwerkingsresultaat` contains a blocking error (`soortFoutIndicator` F).
 - `RvoSoapFaultError.hint`: explanation of the likely causes for known faults such as `EDI009` (previously part of the message).
-- BMS (I&R): Added the ReferentieWS code lists: `raadplegenHaarkleuren`, `raadplegenLanden`, `raadplegenDiersoorten` and `raadplegenDomeinen(selDomeincode)`, with typed JSON output, builders and `bmsReferentieUrl` / `bmsReferentieAbaUrl` overrides.
+- BMS (I&R): Added the ReferentieWS code lists: `raadplegenHaarkleuren`, `raadplegenLanden`, `raadplegenDiersoorten` and `raadplegenDomeinen({ selDomeincode })`, with typed JSON output, builders and `bmsReferentieUrl` / `bmsReferentieAbaUrl` overrides.
 - DierenWS: `enrichResponse` labels diersoort, geslacht, haarkleur, land code and reden einde codes with the current ReferentieWS code lists. They are loaded in parallel with the first enriched call and cached per client; if loading fails or a list comes back empty, the built-in diersoort and geslacht labels are used, a warning is logged and the lists are not requested again for 5 minutes.
 - DierenWS: `enrichResponse` only maps `ind*` fields to booleans when the value is `J` or `N`. The echoed `indExportwaardigheid` (e.g. `EXP`) no longer gets `descriptiveValues.indExportwaardigheid: null`.
 - BMS (I&R): Added `rdplnHoudersWaarvoorGemachtigd(options)` (MachtigingenWS, "Raadplegen Houders waarvoor Gemachtigd"). It lists the houders that authorised you and finds the relatienummer of the houder of a UBN (`selHouderIdAlternatief` + `selHouderIdAlternatiefType: "UBN"`), which DierenWS needs as `selRelatienummerHouder`. Includes typed JSON output, the builder `buildRdplnHoudersWaarvoorGemachtigdRequest` and `bmsMachtigingenUrl` / `bmsMachtigingenAbaUrl` overrides.
@@ -30,7 +30,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- Error messages are now RVO's original (Dutch) messages, prefixed with RVO's error code, e.g. `EDI009: Toegang geweigerd. U bent niet gemachtigd om deze actie uit te voeren.` instead of `RVO denied access (EDI009): "..."`. The EDI009 explanation moved to `RvoSoapFaultError.hint`. Code that matches on the old message text should check `ediCode` instead.
+- Error messages are now RVO's original (Dutch) messages, prefixed with RVO's error code, e.g. `EDI009: Toegang geweigerd. U bent niet gemachtigd om deze actie uit te voeren.` instead of `RVO denied access (EDI009): "..."`. The EDI009 explanation moved to `RvoSoapFaultError.hint`. Faults without an EDI code now have the bare `faultString` as message instead of `RVO returned a SOAP fault: "..."`. Code that matches on the old message text should check `ediCode` instead, or `faultCode` and `faultString` for faults without an EDI code.
 
 ## [2.4.2] - 2026-12-08
 
