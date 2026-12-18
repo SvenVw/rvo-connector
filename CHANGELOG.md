@@ -26,10 +26,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - BMS (I&R): Added `rdplgnMEUBNWaarvoorGemachtigd(options)` (MachtigingenWS, "Raadplegen Meldingeenheden (waarvoor Gemachtigd)"). It finds the UBNs you are authorised for by KvK number (`selHouderIdAlternatiefType: "KVK"`), relatienummer, UBN, address or diersoort, each with the relatienummer of its houder and its diersoorten. Includes typed JSON output (all lists as arrays) and the builder `buildRdplgnMEUBNWaarvoorGemachtigdRequest`; `selDierSoort` accepts an array of codes.
 - Examples: The DierenWS examples look up the UBNs of a KvK number when no UBN is entered, look up the houder of the UBN when no relatienummer is entered, and ask for the diersoort (`selDierSoort`), which `raadplegenDieren` needs without a levensnummer.
 - Examples: Added `examples/request-referentie-aba.ts`, which saves the ReferentieWS code lists as pretty-printed JSON and raw XML and shows `indStal` (domain `IRD_IND_STAL`, values `1`-`3`) per diersoort.
+- Authentication (TVS): I&R services use their own eHerkenning ServiceUUID (`urn:nl-eid-gdi:1.0:ServiceUUID:197a0939-b16b-4cdd-91fc-aa065eeab303`, used in acceptance and production), the TVS hosts `acc2-svcs.minez.nl` / `svcs.minez.nl` (`/bms_v3_0/services/<Service>`), the scope `RVO-WS.IenR.Raadplegen` for DierenWS and ReferentieWS, and `RVO-WS.IenR.Machtigingen` for MachtigingenWS. ABA keeps the `dbrbms` hosts.
 - Examples: Added interactive `examples/request-dieren-tvs.ts` and `examples/request-dieren-aba.ts` (uses the `IENR_ABA_USERNAME` / `IENR_ABA_PASSWORD` environment variables).
 
 ### Changed
 
+- Authentication: `getAuthorizationUrl` throws when `services` mixes EDI-Crop and I&R services. Each uses its own eHerkenning ServiceUUID, so they need separate logins.
 - Error messages are now RVO's original (Dutch) messages, prefixed with RVO's error code, e.g. `EDI009: Toegang geweigerd. U bent niet gemachtigd om deze actie uit te voeren.` instead of `RVO denied access (EDI009): "..."`. The EDI009 explanation moved to `RvoSoapFaultError.hint`. Faults without an EDI code now have the bare `faultString` as message instead of `RVO returned a SOAP fault: "..."`. Code that matches on the old message text should check `ediCode` instead, or `faultCode` and `faultString` for faults without an EDI code.
 
 ## [2.4.2] - 2026-12-08

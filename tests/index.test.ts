@@ -178,6 +178,43 @@ describe("RvoClient (Acceptance Environment)", () => {
       expect(actualScope).toBe(expectedFullScope)
     })
 
+    it.each(["acceptance", "production"] as const)(
+      "getAuthorizationUrl should use the I&R ServiceUUID and scopes for I&R services (%s)",
+      (environment) => {
+        const client = new RvoClient({
+          authMode: "TVS",
+          environment,
+          clientId: TVS_CLIENT_ID!,
+          clientName: TVS_CLIENT_NAME!,
+          tvs: tvsConfig,
+        })
+        const authUrl = client.getAuthorizationUrl({
+          services: ["raadplegenDieren", "raadplegenDomeinen", "rdplgnMEUBNWaarvoorGemachtigd"],
+        })
+
+        const urlParams = new URLSearchParams(authUrl.split("?")[1])
+        expect(urlParams.get("scope")).toBe(
+          "RVO-WS.IenR.Raadplegen RVO-WS.IenR.Machtigingen urn:nl-eid-gdi:1.0:ServiceUUID:197a0939-b16b-4cdd-91fc-aa065eeab303",
+        )
+      },
+    )
+
+    it("getAuthorizationUrl should throw when EDI-Crop and I&R services are mixed", () => {
+      const client = new RvoClient({
+        authMode: "TVS",
+        environment: "acceptance",
+        clientId: TVS_CLIENT_ID!,
+        clientName: TVS_CLIENT_NAME!,
+        tvs: tvsConfig,
+      })
+
+      expect(() =>
+        client.getAuthorizationUrl({
+          services: ["opvragenBedrijfspercelen", "raadplegenDieren"],
+        }),
+      ).toThrow(/cannot share one login/)
+    })
+
     it("getAuthorizationUrl should fallback to default service if services array is empty", () => {
       const client = new RvoClient({
         authMode: "TVS",
@@ -784,7 +821,7 @@ describe("RvoClient (Acceptance Environment)", () => {
 
       const [url, init] = mockFetch.mock.calls[0]
       const headers = init?.headers as Record<string, string>
-      expect(url).toBe("https://dbrbms.agro.nl/ienrservice/services/DierenWS")
+      expect(url).toBe("https://svcs.minez.nl/bms_v3_0/services/DierenWS")
       expect(headers["Authorization"]).toBe("Bearer fake-access-token")
     })
 
@@ -1082,7 +1119,7 @@ describe("RvoClient (Acceptance Environment)", () => {
 
       const [url, init] = mockFetch.mock.calls[0]
       const headers = init?.headers as Record<string, string>
-      expect(url).toBe("https://dbrbms.agro.nl/ienrservice/services/MachtigingenWS")
+      expect(url).toBe("https://svcs.minez.nl/bms_v3_0/services/MachtigingenWS")
       expect(headers["Authorization"]).toBe("Bearer fake-access-token")
       expect(xml).toContain("rdplnHoudersWaarvoorGemachtigdResponse")
     })

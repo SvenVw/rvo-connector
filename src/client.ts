@@ -72,11 +72,11 @@ const ENDPOINTS = {
     tvsToken: "https://pp2.toegang.overheid.nl/kvo/token",
     ediCropTvs: "https://edicrop-s-acc.rvo.nl/edicrop/EdiCrop-WebService/v2",
     ediCropAba: "https://edicrop-s-acc.rvo.nl/edicrop/EdiCropService",
-    bmsDierenTvs: "https://dbrbms-acc.agro.nl/ienrservice_air1/services/DierenWS",
+    bmsDierenTvs: "https://acc2-svcs.minez.nl/bms_v3_0/services/DierenWS",
     bmsDierenAba: "https://dbrbms-acc.agro.nl/ienrservice_air1/services/DierenWS",
-    bmsReferentieTvs: "https://dbrbms-acc.agro.nl/ienrservice_air1/services/ReferentieWS",
+    bmsReferentieTvs: "https://acc2-svcs.minez.nl/bms_v3_0/services/ReferentieWS",
     bmsReferentieAba: "https://dbrbms-acc.agro.nl/ienrservice_air1/services/ReferentieWS",
-    bmsMachtigingenTvs: "https://dbrbms-acc.agro.nl/ienrservice_air1/services/MachtigingenWS",
+    bmsMachtigingenTvs: "https://acc2-svcs.minez.nl/bms_v3_0/services/MachtigingenWS",
     bmsMachtigingenAba: "https://dbrbms-acc.agro.nl/ienrservice_air1/services/MachtigingenWS",
   },
   production: {
@@ -84,19 +84,29 @@ const ENDPOINTS = {
     tvsToken: "https://rd2.toegang.overheid.nl/kvo/token",
     ediCropTvs: "https://edicrop-s.rvo.nl/edicrop/EdiCrop-WebService/v2",
     ediCropAba: "https://edicrop-s.rvo.nl/edicrop/EdiCropService",
-    bmsDierenTvs: "https://dbrbms.agro.nl/ienrservice/services/DierenWS",
+    bmsDierenTvs: "https://svcs.minez.nl/bms_v3_0/services/DierenWS",
     bmsDierenAba: "https://dbrbms.agro.nl/ienrservice/services/DierenWS",
-    bmsReferentieTvs: "https://dbrbms.agro.nl/ienrservice/services/ReferentieWS",
+    bmsReferentieTvs: "https://svcs.minez.nl/bms_v3_0/services/ReferentieWS",
     bmsReferentieAba: "https://dbrbms.agro.nl/ienrservice/services/ReferentieWS",
-    bmsMachtigingenTvs: "https://dbrbms.agro.nl/ienrservice/services/MachtigingenWS",
+    bmsMachtigingenTvs: "https://svcs.minez.nl/bms_v3_0/services/MachtigingenWS",
     bmsMachtigingenAba: "https://dbrbms.agro.nl/ienrservice/services/MachtigingenWS",
   },
 }
 
-// Scopes for eHerkenning (URNs) based on environment
-const EHERKENNING_SCOPES = {
-  acceptance: "urn:nl-eid-gdi:1.0:ServiceUUID:44345953-4138-4f53-3454-593459414d45",
-  production: "urn:nl-eid-gdi:1.0:ServiceUUID:37534755-4536-4152-5747-595850325434",
+/** RVO service groups; each has its own eHerkenning ServiceUUID, so one login covers one group. */
+type ServiceGroup = "ediCrop" | "ienr"
+
+// eHerkenning ServiceUUID scopes (URNs) per service group and environment.
+// I&R: the production ServiceUUID (TVS document §7.2). Acceptance is assumed to use the same one.
+const EHERKENNING_SCOPES: Record<ServiceGroup, Record<"acceptance" | "production", string>> = {
+  ediCrop: {
+    acceptance: "urn:nl-eid-gdi:1.0:ServiceUUID:44345953-4138-4f53-3454-593459414d45",
+    production: "urn:nl-eid-gdi:1.0:ServiceUUID:37534755-4536-4152-5747-595850325434",
+  },
+  ienr: {
+    acceptance: "urn:nl-eid-gdi:1.0:ServiceUUID:197a0939-b16b-4cdd-91fc-aa065eeab303",
+    production: "urn:nl-eid-gdi:1.0:ServiceUUID:197a0939-b16b-4cdd-91fc-aa065eeab303",
+  },
 }
 
 /**
@@ -135,14 +145,27 @@ const SERVICE_SCOPES: Record<RvoService, string> = {
   opvragenRegelingspercelenGLB: "RVO-WS.GEO.rp.lezen",
   raadplegenDieren: "RVO-WS.IenR.Raadplegen",
   raadplegenDierDetails: "RVO-WS.IenR.Raadplegen",
-  // Not documented by RVO for ReferentieWS; assumed to be the same as DierenWS
   raadplegenHaarkleuren: "RVO-WS.IenR.Raadplegen",
   raadplegenLanden: "RVO-WS.IenR.Raadplegen",
   raadplegenDiersoorten: "RVO-WS.IenR.Raadplegen",
   raadplegenDomeinen: "RVO-WS.IenR.Raadplegen",
-  // Not documented by RVO for MachtigingenWS; assumed to be the same as DierenWS
-  rdplnHoudersWaarvoorGemachtigd: "RVO-WS.IenR.Raadplegen",
-  rdplgnMEUBNWaarvoorGemachtigd: "RVO-WS.IenR.Raadplegen",
+  rdplnHoudersWaarvoorGemachtigd: "RVO-WS.IenR.Machtigingen",
+  rdplgnMEUBNWaarvoorGemachtigd: "RVO-WS.IenR.Machtigingen",
+}
+
+const SERVICE_GROUPS: Record<RvoService, ServiceGroup> = {
+  opvragenBedrijfspercelen: "ediCrop",
+  muterenBedrijfspercelen: "ediCrop",
+  opvragenRegelingspercelenMest: "ediCrop",
+  opvragenRegelingspercelenGLB: "ediCrop",
+  raadplegenDieren: "ienr",
+  raadplegenDierDetails: "ienr",
+  raadplegenHaarkleuren: "ienr",
+  raadplegenLanden: "ienr",
+  raadplegenDiersoorten: "ienr",
+  raadplegenDomeinen: "ienr",
+  rdplnHoudersWaarvoorGemachtigd: "ienr",
+  rdplgnMEUBNWaarvoorGemachtigd: "ienr",
 }
 
 /**
@@ -282,6 +305,7 @@ export class RvoClient {
    * @param options Options for generating the URL, including the target service and state.
    * @returns The fully constructed authorization URL.
    * @throws Error if authentication mode is not 'TVS'.
+   * @throws Error if `services` mixes EDI-Crop and I&R services; each needs its own login.
    */
   public getAuthorizationUrl(options: AuthUrlOptions = {}): string {
     if (this.config.authMode !== "TVS" || !this.tvsAuth) {
@@ -295,12 +319,19 @@ export class RvoClient {
       requestedServices = ["opvragenBedrijfspercelen"]
     }
 
-    const env = this.config.environment || "acceptance"
-    const eherkenningScope = EHERKENNING_SCOPES[env]
+    const services = requestedServices.filter(Boolean)
+    const groups = new Set(services.map((s) => SERVICE_GROUPS[s]))
+    if (groups.size > 1) {
+      throw new Error(
+        "EDI-Crop and I&R services cannot share one login: each has its own eHerkenning ServiceUUID. Call getAuthorizationUrl separately for the EDI-Crop and the I&R services.",
+      )
+    }
+    const [group = "ediCrop"] = groups
 
-    const serviceScopes = [
-      ...new Set(requestedServices.filter(Boolean).map((s) => SERVICE_SCOPES[s])),
-    ].join(" ")
+    const env = this.config.environment || "acceptance"
+    const eherkenningScope = EHERKENNING_SCOPES[group][env]
+
+    const serviceScopes = [...new Set(services.map((s) => SERVICE_SCOPES[s]))].join(" ")
 
     // Combine scopes separated by space, ensuring no leading/trailing spaces
     const fullScope = serviceScopes ? `${serviceScopes} ${eherkenningScope}` : eherkenningScope

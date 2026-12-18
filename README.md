@@ -127,6 +127,8 @@ const authUrl = client.getAuthorizationUrl({
 console.log("Redirect user to:", authUrl)
 ```
 
+EDI-Crop and I&R use different eHerkenning services, so one login covers either EDI-Crop or I&R. `getAuthorizationUrl` throws when `services` mixes them; log in separately for each, e.g. `services: ["raadplegenDieren", "raadplegenDomeinen", "rdplgnMEUBNWaarvoorGemachtigd"]` for I&R.
+
 #### Step B: Exchange Code for Token
 
 After the user logs in with eHerkenning, they are redirected back to your application with a `code`. Exchange this for an access token.
@@ -289,7 +291,7 @@ const { domein } = await client.raadplegenDomeinen({
 
 ReferentieWS uses the same account and authentication as DierenWS; no machtiging is needed.
 
-`indStal` in `raadplegenDiersoorten` is not a J/N indicator, although the XSD types it `jaNeeIndicatorType` (which only limits it to one character). It holds a code from domain `IRD_IND_STAL`, as the berichtenboek says, and is returned as RVO sends it: `"1"` stal and stalkenmerken, `"2"` only the gebouwcode (required), `"3"` only the gebouwcode (optional). Get the current labels with `raadplegenDomeinen({ selDomeincode: "IRD_IND_STAL" })`. RVO does not document a separate TVS scope for it: the client requests `RVO-WS.IenR.Raadplegen`, as for DierenWS.
+`indStal` in `raadplegenDiersoorten` is not a J/N indicator, although the XSD types it `jaNeeIndicatorType` (which only limits it to one character). It holds a code from domain `IRD_IND_STAL`, as the berichtenboek says, and is returned as RVO sends it: `"1"` stal and stalkenmerken, `"2"` only the gebouwcode (required), `"3"` only the gebouwcode (optional). Get the current labels with `raadplegenDomeinen({ selDomeincode: "IRD_IND_STAL" })`. With TVS, ReferentieWS uses the scope `RVO-WS.IenR.Raadplegen`, as DierenWS does.
 
 #### MachtigingenWS (houders that authorised you)
 
@@ -314,7 +316,7 @@ const dieren = await client.raadplegenDieren({
 - Without selection criteria, it returns all houders that authorised you, each with their `machtigingen` (`typeMachtiging` from domain `IRD_TYPE_MTG`: `M` meldingen, `O` (oor)merken, `I` informatieproducten, `G` gegevenslevering).
 - A UBN or houder that did not authorise you gives `RvoVerwerkingsresultaatError` `IRD-00213: U bent niet gemachtigd door deze houder`.
 - The response contains the name and address of each houder. For sole traders that is personal data, so only keep what you need.
-- It uses the same account and authentication as DierenWS. RVO does not document a TVS scope for MachtigingenWS: the client requests `RVO-WS.IenR.Raadplegen`.
+- It uses the same account as DierenWS. With TVS it needs the scope `RVO-WS.IenR.Machtigingen`, which `getAuthorizationUrl` requests when `services` contains a MachtigingenWS method.
 
 If you only know the KvK number (or postcode and huisnummer) of a farm, find its UBNs with "Raadplegen Meldingeenheden (waarvoor Gemachtigd)". Each meldingeenheid comes with the relatienummer of its houder and the diersoorten kept there, which is all DierenWS needs:
 
