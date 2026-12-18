@@ -32,7 +32,7 @@ describe("parseSoapFault", () => {
 })
 
 describe("RvoSoapFaultError", () => {
-  it("should explain the farmId cause for EDI009 when farmId was sent", async () => {
+  it("should use RVO's original message and explain the farmId cause for EDI009 when farmId was sent", async () => {
     const fault = (await parseSoapFault(EDI009_FAULT))!
     const error = new RvoSoapFaultError(fault, 500, EDI009_FAULT, { farmIdSent: true })
 
@@ -40,25 +40,33 @@ describe("RvoSoapFaultError", () => {
     expect(error.ediCode).toBe("EDI009")
     expect(error.httpStatus).toBe(500)
     expect(error.rawResponse).toBe(EDI009_FAULT)
-    expect(error.message).toContain("RVO denied access (EDI009)")
-    expect(error.message).toContain("Farmers should omit `farmId`")
-    expect(error.message).toContain("machtiging")
+    expect(error.message).toBe(
+      "EDI009: Toegang geweigerd. U bent niet gemachtigd om deze actie uit te voeren.",
+    )
+    expect(error.hint).toContain("Farmers should omit `farmId`")
+    expect(error.hint).toContain("machtiging")
   })
 
   it("should not mention omitting farmId for EDI009 when farmId was not sent", async () => {
     const fault = (await parseSoapFault(EDI009_FAULT))!
     const error = new RvoSoapFaultError(fault, 500, EDI009_FAULT)
 
-    expect(error.message).toContain("RVO denied access (EDI009)")
-    expect(error.message).not.toContain("farmId")
-    expect(error.message).toContain("not authorised")
+    expect(error.message).toBe(
+      "EDI009: Toegang geweigerd. U bent niet gemachtigd om deze actie uit te voeren.",
+    )
+    expect(error.hint).not.toContain("farmId")
+    expect(error.hint).toContain("not authorised")
   })
 
-  it("should build a generic message for other faults", () => {
+  it("should use the original description for other faults, without a hint", () => {
     const withCode = new RvoSoapFaultError({ ediCode: "EDI001", ediDescription: "Oops" }, 500, "")
-    expect(withCode.message).toBe('RVO returned a SOAP fault (EDI001): "Oops"')
+    expect(withCode.message).toBe("EDI001: Oops")
+    expect(withCode.hint).toBeUndefined()
 
     const withoutCode = new RvoSoapFaultError({ faultString: "Invalid request" }, 500, "")
-    expect(withoutCode.message).toBe('RVO returned a SOAP fault: "Invalid request"')
+    expect(withoutCode.message).toBe("Invalid request")
+
+    const empty = new RvoSoapFaultError({}, 500, "")
+    expect(empty.message).toBe("Onbekende fout")
   })
 })

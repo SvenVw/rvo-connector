@@ -7,11 +7,28 @@
 
 export * from "./types"
 export * from "./client"
-export { RvoSoapFaultError, type RvoSoapFault, type RvoSoapFaultContext } from "./errors"
+export {
+  RvoSoapFaultError,
+  RvoVerwerkingsresultaatError,
+  type RvoSoapFault,
+  type RvoSoapFaultContext,
+} from "./errors"
 export { DEFAULT_REQUEST_TIMEOUT_MS } from "./utils/constants"
 export {
   buildBedrijfspercelenRequest,
   buildRegelingspercelenMestRequest,
+  buildRaadplegenDierenRequest,
+  buildRaadplegenDierDetailsRequest,
+  buildRaadplegenHaarkleurenRequest,
+  buildRaadplegenLandenRequest,
+  buildRaadplegenDiersoortenRequest,
+  buildRaadplegenDomeinenRequest,
+  buildRdplnHoudersWaarvoorGemachtigdRequest,
+  buildRdplgnMEUBNWaarvoorGemachtigdRequest,
   type SoapRequestParams,
   type RegelingspercelenMestRequestParams,
+  type RaadplegenDierenRequestParams,
+  type RaadplegenDierDetailsRequestParams,
+  type RdplnHoudersWaarvoorGemachtigdRequestParams,
+  type RdplgnMEUBNWaarvoorGemachtigdRequestParams,
 } from "./soap/builder"
