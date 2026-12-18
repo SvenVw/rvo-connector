@@ -64,6 +64,26 @@ const MELDINGEENHEID_LIST_FIELDS = [
 ] as const
 
 /**
+ * Normalises one meldingeenheid in place: its 0..N lists (and the stalkenmerken of each stal)
+ * become arrays, and an empty beheerder `adres` or `postcode` becomes `null`.
+ *
+ * @param meldingeenheid A cleaned `meldingeenheidgegevens` item.
+ */
+function normaliseMeldingeenheid(meldingeenheid: XmlRecord): void {
+  for (const field of MELDINGEENHEID_LIST_FIELDS) {
+    meldingeenheid[field] = ensureArray(meldingeenheid[field])
+  }
+  for (const stal of meldingeenheid.stalgegevens as unknown[]) {
+    if (isRecord(stal)) stal.stalkenmerken = ensureArray(stal.stalkenmerken)
+  }
+  for (const beheerder of meldingeenheid.beheerdergegevens as unknown[]) {
+    if (!isRecord(beheerder)) continue
+    emptyToNull(beheerder, "adres")
+    if (isRecord(beheerder.adres)) emptyToNull(beheerder.adres, "postcode")
+  }
+}
+
+/**
  * Transforms a parsed `rdplgnMEUBNWaarvoorGemachtigdResponse` (BMS/I&R MachtigingenWS) into
  * clean JSON.
  *
@@ -83,18 +103,7 @@ export function transformRdplgnMEUBNWaarvoorGemachtigd(
 
   const meldingeenheden = ensureArray(cleaned.meldingeenheidgegevens)
   for (const meldingeenheid of meldingeenheden) {
-    if (!isRecord(meldingeenheid)) continue
-    for (const field of MELDINGEENHEID_LIST_FIELDS) {
-      meldingeenheid[field] = ensureArray(meldingeenheid[field])
-    }
-    for (const stal of meldingeenheid.stalgegevens as unknown[]) {
-      if (isRecord(stal)) stal.stalkenmerken = ensureArray(stal.stalkenmerken)
-    }
-    for (const beheerder of meldingeenheid.beheerdergegevens as unknown[]) {
-      if (!isRecord(beheerder)) continue
-      emptyToNull(beheerder, "adres")
-      if (isRecord(beheerder.adres)) emptyToNull(beheerder.adres, "postcode")
-    }
+    if (isRecord(meldingeenheid)) normaliseMeldingeenheid(meldingeenheid)
   }
   cleaned.meldingeenheidgegevens = meldingeenheden
 
