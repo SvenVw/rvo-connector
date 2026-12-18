@@ -78,41 +78,49 @@ export interface RvoClientConfig {
   /**
    * Optional override for the EdiCrop webservice URL (TVS mode).
    * If omitted, the default URL for the selected environment is used.
+   * Use an `https://` URL: every request carries the credentials (token or username and password).
    */
   ediCropUrl?: string
   /**
    * Optional override for the EdiCrop webservice URL (ABA mode).
    * If omitted, the default URL for the selected environment is used.
+   * Use an `https://` URL: every request carries the credentials (token or username and password).
    */
   ediCropAbaUrl?: string
   /**
    * Optional override for the BMS DierenWS webservice URL (TVS mode).
    * If omitted, the default URL for the selected environment is used.
+   * Use an `https://` URL: every request carries the credentials (token or username and password).
    */
   bmsDierenUrl?: string
   /**
    * Optional override for the BMS DierenWS webservice URL (ABA mode).
    * If omitted, the default URL for the selected environment is used.
+   * Use an `https://` URL: every request carries the credentials (token or username and password).
    */
   bmsDierenAbaUrl?: string
   /**
    * Optional override for the BMS ReferentieWS webservice URL (TVS mode).
    * If omitted, the default URL for the selected environment is used.
+   * Use an `https://` URL: every request carries the credentials (token or username and password).
    */
   bmsReferentieUrl?: string
   /**
    * Optional override for the BMS ReferentieWS webservice URL (ABA mode).
    * If omitted, the default URL for the selected environment is used.
+   * Use an `https://` URL: every request carries the credentials (token or username and password).
    */
   bmsReferentieAbaUrl?: string
   /**
    * Optional override for the BMS MachtigingenWS webservice URL (TVS mode).
    * If omitted, the default URL for the selected environment is used.
+   * Use an `https://` URL: every request carries the credentials (token or username and password).
    */
   bmsMachtigingenUrl?: string
   /**
    * Optional override for the BMS MachtigingenWS webservice URL (ABA mode).
    * If omitted, the default URL for the selected environment is used.
+   * Use an `https://` URL: every request carries the credentials (token or username and password).
    */
   bmsMachtigingenAbaUrl?: string
 

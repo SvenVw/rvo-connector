@@ -189,7 +189,10 @@ try {
       })
       const listFilePath = path.join(tempDir, "output-dieren-lijst.xml")
       fs.writeFileSync(listFilePath, xml, "utf8")
-      console.log(`Successfully fetched animal list. Output written to: ${listFilePath}`)
+      // Raw XML is not checked for a blocking verwerkingsresultaat (only "json" throws on it)
+      console.log(
+        `Raw animal list written to: ${listFilePath}. Check its verwerkingsresultaat for RVO errors.`,
+      )
     } else {
       const listResult = await client.raadplegenDieren({
         ...selection,
